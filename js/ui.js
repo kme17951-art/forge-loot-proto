@@ -340,8 +340,11 @@ function drawHDBattleSprite(src, o) {
   return true;
 }
 function battleAnimParams(u) {
+  const cd = u.castDur || (u.castKind === 'ult' ? 0.55 : (u.castKind === 'boss' ? 0.45 : 0.34));
   return {
     atkP: u.atkAnim > 0 ? 1 - u.atkAnim / 0.24 : null,
+    castP: u.castT > 0 ? Math.max(0, Math.min(1, 1 - u.castT / cd)) : null,
+    castKind: u.castKind || 'skill',
     flash: u.hitFlash > 0 ? Math.min(1, u.hitFlash / 0.15) : 0,
     hurt: u.hurtT > 0 ? Math.min(1, u.hurtT / 0.16) : 0,
     anim: u.state === 'move' ? 'move' : 'idle'
@@ -353,7 +356,28 @@ function allySpriteH(u) {
   if (LAYOUT.portrait && G.battle && G.battle.phase === 'prep') return Math.round(base * 0.72);
   return base;
 }
-/* 아군: assets/standings/{id}.webp HD SD 스탠딩 + 걷기/공격 프레임(assets/anim) + 전장 모션 (로드 전에는 도트 폴백) */
+/* 전장 유닛 발밑 연출: 그림자·오라 링·이동 먼지·각성 오라 (2D 리깅 캐릭터와 분리해 지면에 그림) */
+function drawRigGroundFx(cx, baseY, h, ring, t, seed, ringScale, aura, moving, flip) {
+  drawFootAura(cx, baseY, h * 0.92, ring, t, seed, ringScale || 1);
+  if (moving) {
+    ctx.save();
+    for (let i = 0; i < 3; i++) {
+      const pu = (t * 1.9 + i / 3) % 1;
+      ctx.fillStyle = 'rgba(214,204,184,' + (0.42 * (1 - pu)).toFixed(3) + ')';
+      ctx.beginPath(); ctx.arc(cx - flip * (5 + pu * 14), baseY - 1 - pu * 2.5, 1.0 + pu * 2.6, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+  if (aura) {
+    const pulse = 0.6 + Math.sin(t * 4) * 0.2;
+    ctx.save(); ctx.globalAlpha = 0.4 * pulse;
+    const gr = ctx.createRadialGradient(cx, baseY - h * 0.45, 1, cx, baseY - h * 0.45, h * 0.62);
+    gr.addColorStop(0, aura); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = gr; ctx.fillRect(cx - h * 0.7, baseY - h * 1.15, h * 1.4, h * 1.4);
+    ctx.restore();
+  }
+}
+/* 아군: R6 2D 관절(본) 리깅 — 옆모습 뼈대(다리·팔·몸통·머리·망토·무기)로 걷기/휘두르기/활당김/스트럼 렌더 */
 function drawBattleAllyUnit(u) {
   const c = CH_BY_ID[u.charId]; if (!c) return;
   const asc = !!u.asc;
@@ -362,68 +386,70 @@ function drawBattleAllyUnit(u) {
   const ap = battleAnimParams(u);
   // 준비 단계에서 드래그 중인 유닛은 원래 칸에는 그리지 않고 고스트로 그린다
   if (G.battle && G.battle.phase === 'prep' && G.prepDrag && G.prepDrag.charId === u.charId && G.prepDrag.moved) return;
-  const fr = allyAnimFrames(u.charId);
-  const chosen = unitAnimFrame(fr, u, ap);
-  const ok = imgReady(fr.idle) && drawHDBattleSprite(chosen.src, {
-    x: u.x, y: u.y + 5, h: allySpriteH(u),
-    flip: (u.dir || 1) < 0, t: u.t, seed: u.bob, anim: ap.anim, atkP: ap.atkP,
-    cast: u.castT > 0, flash: ap.flash, hurt: ap.hurt, ranged: !!u.ranged, mode: chosen.mode,
-    ring, aura, overKey: 'stand:' + u.charId, ringScale: 1,
-    breath: (G.battle && G.battle.phase === 'prep') ? 1.5 : 1
-  });
-  if (!ok) {
-    ART.drawFighter(ctx, c, {
-      x: u.x, y: u.y + 5, s: asc ? 0.96 : 0.88, facing: u.dir, t: u.t, anim: u.state === 'move' ? 'walk' : 'idle',
-      atk: ap.atkP, cast: u.castT > 0, hurt: ap.hurt, flash: ap.flash, asc, aura, ring, seed: u.bob, ringScale: 1
+  const h = allySpriteH(u), gy = u.y + 5;
+  const flip = (u.dir || 1) < 0 ? -1 : 1;
+  drawRigGroundFx(u.x, gy, h, ring, u.t, u.bob, 1, aura, ap.anim === 'move', flip);
+  if (typeof RIG !== 'undefined') {
+    RIG.drawHero(ctx, u.charId, {
+      x: u.x, y: gy, h, dir: flip, t: u.t, seed: u.bob, asc,
+      moving: ap.anim === 'move', walkPhase: u.walk || 0,
+      atkP: ap.atkP, castP: ap.castP, castKind: ap.castKind,
+      hurt: ap.hurt, flash: ap.flash, stun: u.stunT > 0,
+      breath: (G.battle && G.battle.phase === 'prep') ? 1.5 : 1
     });
+    return;
   }
+  ART.drawFighter(ctx, c, {
+    x: u.x, y: gy, s: asc ? 0.96 : 0.88, facing: u.dir, t: u.t, anim: ap.anim === 'move' ? 'walk' : 'idle',
+    atk: ap.atkP, cast: u.castT > 0, hurt: ap.hurt, flash: ap.flash, asc, aura, ring, seed: u.bob, ringScale: 1
+  });
 }
-/* 적·보스·소환체·투기장 상대: enemies/{kind}.webp HD SD 스프라이트 (+ 크기/틴트 변형) */
+/* 적·보스·소환체·투기장 상대: R6 2D 관절 리깅 (고블린·해골·늑대·임프·박쥐·슬라임·보스 3종 / 투기장 상대 영웅은 아군과 같은 리그) */
 function drawBattleEnemyUnit(u) {
   const key = u.key || 'slime';
   const ap = battleAnimParams(u);
-  // 투기장 상대 영웅(charId / charId_asc)은 아군과 같은 HD 스탠딩으로
   let asc = false, cid = key;
   if (typeof key === 'string' && key.length > 4 && key.slice(-4) === '_asc') { asc = true; cid = key.slice(0, -4); }
+  const gy = u.y + 5;
+  const flip = (u.dir || -1) < 0 ? -1 : 1;
   if (CH_BY_ID[cid]) {
     const cd = CH_BY_ID[cid];
     const ring = (cd.ult && cd.ult.col) || (cd.art && cd.art.c3) || '#ff6a5a';
-    const fr = allyAnimFrames(cid);
-    const chosen = unitAnimFrame(fr, u, ap);
-    const ok = imgReady(fr.idle) && drawHDBattleSprite(chosen.src, {
-      x: u.x, y: u.y + 5, h: asc ? 50 : 46, flip: (u.dir || -1) < 0, t: u.t, seed: u.bob,
-      anim: ap.anim, atkP: ap.atkP, cast: u.castT > 0, flash: ap.flash, hurt: ap.hurt,
-      ranged: !!u.ranged, ring, overKey: 'stand:' + cid, ringScale: 1, mode: chosen.mode
-    });
-    if (!ok) {
-      ART.drawEnemy(ctx, key, {
-        x: u.x, y: u.y + 5, s: 0.92, facing: u.dir || -1, t: u.t, anim: ap.anim === 'move' ? 'walk' : 'idle',
-        atk: ap.atkP, cast: u.castT > 0, hurt: ap.hurt, flash: ap.flash, ring, seed: u.bob, ringScale: 1
+    const h = asc ? 50 : 46;
+    drawRigGroundFx(u.x, gy, h, ring, u.t, u.bob, 1, null, ap.anim === 'move', flip);
+    if (typeof RIG !== 'undefined') {
+      RIG.drawHero(ctx, cid, {
+        x: u.x, y: gy, h, dir: flip, t: u.t, seed: u.bob, asc,
+        moving: ap.anim === 'move', walkPhase: u.walk || 0,
+        atkP: ap.atkP, castP: ap.castP, castKind: ap.castKind,
+        hurt: ap.hurt, flash: ap.flash, stun: u.stunT > 0, enemySide: true
       });
+      return;
     }
+    ART.drawEnemy(ctx, key, {
+      x: u.x, y: gy, s: 0.92, facing: u.dir || -1, t: u.t, anim: ap.anim === 'move' ? 'walk' : 'idle',
+      atk: ap.atkP, cast: u.castT > 0, hurt: ap.hurt, flash: ap.flash, ring, seed: u.bob, ringScale: 1
+    });
     return;
   }
-  const spec = u.goldGoblin ? ENEMY_ART_MAP.goldGoblin : (ENEMY_ART_MAP[key] || ENEMY_ART_MAP.goblin);
-  const base = enemyImg(spec.kind);
-  let src = base;
-  let overKey = 'en:' + spec.kind;
-  if (spec.tint) {
-    const tinted = hdTintCanvas(spec.kind, spec.tint);
-    if (tinted) src = tinted;
-    overKey += '|' + spec.tint;
-  }
+  const kindKey = u.goldGoblin ? 'goldGoblin' : key;
   const ring = u.isBoss ? (u.color || '#ff7a3a') : (u.goldGoblin ? '#ffd76a' : '#ff6a5a');
-  const ok = drawHDBattleSprite(src, {
-    x: u.x, y: u.y + 5, h: spec.h * (u.isBoss ? 1 : 0.96), flip: (u.dir || -1) < 0, t: u.t, seed: u.bob,
-    anim: ap.anim, atkP: ap.atkP, cast: u.castT > 0, flash: ap.flash, hurt: ap.hurt,
-    ranged: !!u.ranged, ring, overKey, ringScale: u.isBoss ? 1.7 : 1
-  });
-  if (!ok) {
-    ART.drawEnemy(ctx, key, {
-      x: u.x, y: u.y + 5, s: u.isBoss ? 1.1 : 0.92, facing: u.dir || -1, t: u.t, anim: ap.anim === 'move' ? 'walk' : 'idle',
-      atk: ap.atkP, cast: u.castT > 0, hurt: ap.hurt, flash: ap.flash, ring, seed: u.bob, ringScale: u.isBoss ? 1.7 : 1
+  const h = (typeof RIG !== 'undefined') ? RIG.enemyHeight(kindKey, u) : ((ENEMY_ART_MAP[key] || ENEMY_ART_MAP.goblin).h);
+  drawRigGroundFx(u.x, gy, h, ring, u.t, u.bob, u.isBoss ? 1.55 : 1, null, ap.anim === 'move', flip);
+  if (typeof RIG !== 'undefined') {
+    RIG.drawEnemy(ctx, kindKey, {
+      x: u.x, y: gy, h, dir: flip, t: u.t, seed: u.bob,
+      moving: ap.anim === 'move', walkPhase: u.walk || 0,
+      atkP: ap.atkP, castP: ap.castP, castKind: ap.castKind,
+      hurt: ap.hurt, flash: ap.flash, stun: u.stunT > 0,
+      isBoss: !!u.isBoss, goldGoblin: !!u.goldGoblin, summon: !!u.summon
     });
+    return;
   }
+  ART.drawEnemy(ctx, key, {
+    x: u.x, y: gy, s: u.isBoss ? 1.1 : 0.92, facing: u.dir || -1, t: u.t, anim: ap.anim === 'move' ? 'walk' : 'idle',
+    atk: ap.atkP, cast: u.castT > 0, hurt: ap.hurt, flash: ap.flash, ring, seed: u.bob, ringScale: u.isBoss ? 1.7 : 1
+  });
 }
 /* 황금빛 NEW 강조 테두리: 반짝이는 글로우 + 회전 하이라이트 */
 function drawNewGlow(x, y, w, h, t) {
@@ -3115,14 +3141,22 @@ function drawPrepDragGhost(b) {
   const u = b.units.find(x => x.side === 'ally' && x.charId === d.charId);
   if (!u) return;
   const c = CH_BY_ID[d.charId]; if (!c) return;
-  const fr = allyAnimFrames(d.charId);
-  if (!imgReady(fr.idle)) return;
   const ring = (c.ult && c.ult.col) || (c.art && c.art.c3) || '#ffd76a';
   ctx.save(); ctx.globalAlpha = 0.95;
-  drawHDBattleSprite(fr.idle, {
-    x: d.x, y: d.y + 6, h: allySpriteH(u), flip: (u.dir || 1) < 0, t: u.t, seed: u.bob, anim: 'idle', atkP: null,
-    cast: false, flash: 0, hurt: 0, ranged: !!u.ranged, ring, overKey: 'stand:' + d.charId, ringScale: 1, mode: 'idle', breath: 0.4
-  });
+  if (typeof RIG !== 'undefined') {
+    RIG.drawHero(ctx, d.charId, {
+      x: d.x, y: d.y + 6, h: allySpriteH(u), dir: (u.dir || 1) < 0 ? -1 : 1,
+      t: u.t, seed: u.bob, asc: !!u.asc, moving: false, walkPhase: 0,
+      atkP: null, castP: null, breath: 0.4
+    });
+  } else {
+    const fr = allyAnimFrames(d.charId);
+    if (!imgReady(fr.idle)) { ctx.restore(); return; }
+    drawHDBattleSprite(fr.idle, {
+      x: d.x, y: d.y + 6, h: allySpriteH(u), flip: (u.dir || 1) < 0, t: u.t, seed: u.bob, anim: 'idle', atkP: null,
+      cast: false, flash: 0, hurt: 0, ranged: !!u.ranged, ring, overKey: 'stand:' + d.charId, ringScale: 1, mode: 'idle', breath: 0.4
+    });
+  }
   ctx.restore();
 }
 function drawPrepUI(b) {

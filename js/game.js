@@ -1435,7 +1435,7 @@ function castSkill(b, u) {
   if (!foes.length) return;
   const allies = aliveOf(b, u.side);
   const col = (c.ult && c.ult.col) || '#ffe27a';
-  u.castT = 0.34; u.swing = 0.22; u.atkAnim = 0.22;
+  u.castT = 0.34; u.castDur = 0.34; u.castKind = 'skill'; u.swing = 0.22; u.atkAnim = 0.22;
   addText(b, u.x, u.y - (u.size || 18) - 18, '「' + c.skill.name + '」', lighten(col, 0.32), 1);
   const near = sortByDist(u, foes);
   const hit = (f, mul, crit, kind) => { if (!f || f.dead) return; dealDamage(b, u, f, Math.round(u.atk * mul * rand(0.94, 1.06)), crit || Math.random() < (u.crit || 0.05), kind || 'skill'); };
@@ -1651,7 +1651,7 @@ function spawnUltRoleFx(b, u, c, col) {
 }
 function bossSkill(b, u) {
   const col = u.color || '#ff7a5a';
-  u.castT = 0.45; u.atkAnim = 0.3; u.swing = 0.24;
+  u.castT = 0.45; u.castDur = 0.45; u.castKind = 'boss'; u.atkAnim = 0.3; u.swing = 0.24;
   addText(b, u.x, u.y - u.size - 20, '「' + u.name + '의 분노」', col, 1);
   shake(4.5); SFX.boom(1.1);
   fxRing(b, u.x, u.y - 8, col, 8, 54, 0.5, 3);
@@ -1676,7 +1676,7 @@ function castUlt(b, u) {
   hitstop(0.085); shake(8.5);
   addFx(b, { kind: 'ultAura', x: u.x, y: u.y, col, life: 1.15, t: 0 });
   spawnUltRoleFx(b, u, c, col);
-  u.castT = 0.55; u.atkAnim = 0.3; u.swing = 0.26;
+  u.castT = 0.55; u.castDur = 0.55; u.castKind = 'ult'; u.atkAnim = 0.3; u.swing = 0.26;
   SFX.ultCharge(); SFX.ultImpact(fxk);
   const cxE = foes.reduce((s, f) => s + f.x, 0) / foes.length;
   const cyE = foes.reduce((s, f) => s + f.y, 0) / foes.length;

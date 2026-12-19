@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>RIG Preview</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #14101e; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="pv"></canvas>
+<script src="../js/sprites.js"></script>
+<script src="../js/art.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/rig.js"></script>
+<script>
+(function () {
+  const q = new URLSearchParams(location.search);
+  const view = q.get('view') || 'heroes';
+  const idsParam = q.get('ids');
+  const ALL = CHARS.map(c => c.id);
+  const canvas = document.getElementById('pv');
+  const g = canvas.getContext('2d');
+  const DPR = 2;
+
+  function setup(w, h) {
+    canvas.width = w * DPR; canvas.height = h * DPR;
+    canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
+    g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    g.fillStyle = '#1c1828'; g.fillRect(0, 0, w, h);
+    // ground tile strip
+    g.fillStyle = '#2a2438'; g.fillRect(0, 0, w, h);
+  }
+  function label(s, x, y) {
+    g.font = '600 12px sans-serif'; g.fillStyle = '#cfc8e8'; g.textAlign = 'left'; g.textBaseline = 'top';
+    g.fillText(s, x, y);
+  }
+
+  if (view === 'heroes') {
+    const ids = idsParam ? idsParam.split(',') : ALL;
+    const COLS = q.get('cols') ? q.get('cols').split(',') : ['idle', 'walk', 'walk2', 'wind', 'strike', 'cast'];
+    const cw = 190, ch = 230;
+    setup(COLS.length * cw + 10, ids.length * ch + 10);
+    ids.forEach((id, r) => {
+      COLS.forEach((col, c) => {
+        const cx = c * cw + cw / 2 + 4, gy = r * ch + ch - 30;
+        g.save();
+        // ground
+        g.fillStyle = 'rgba(0,0,0,0.28)'; g.beginPath(); g.ellipse(cx, gy, 46, 12, 0, 0, Math.PI * 2); g.fill();
+        let o = { x: cx, y: gy, h: 190, dir: 1, t: 1.2, seed: 0.4, moving: false, walkPhase: 0, atkP: null, castP: null };
+        if (col === 'idle') { o.t = 1.0; }
+        else if (col === 'idle2') { o.t = 3.5; }
+        else if (col === 'walk') { o.moving = true; o.walkPhase = 1.1; }
+        else if (col === 'walk2') { o.moving = true; o.walkPhase = 4.3; }
+        else if (col === 'wind') { o.atkP = 0.22; }
+        else if (col === 'strike') { o.atkP = 0.42; }
+        else if (col === 'follow') { o.atkP = 0.60; }
+        else if (col === 'castw') { o.castP = 0.38; o.castKind = 'cast'; }
+        else if (col === 'cast') { o.castP = 0.56; o.castKind = 'cast'; }
+        else if (col === 'bowdraw') { o.atkP = 0.55; }
+        else if (col === 'snap') { o.atkP = 0.69; }
+        else if (col === 'hurt') { o.hurt = 0.9; }
+        else if (col === 'stun') { o.stun = true; }
+        RIG.drawHero(g, id, o);
+        g.restore();
+        label(id + ' · ' + col, c * cw + 8, r * ch + 6);
+      });
+    });
+    document.title = 'done';
+  } else if (view === 'enemies') {
+    const keys = idsParam ? idsParam.split(',') : ['goblin', 'skeleton', 'imp', 'wolf', 'bat', 'slime', 'kingSlime', 'skelCap', 'lavaLord'];
+    const COLS = q.get('cols') ? q.get('cols').split(',') : ['idle', 'walk', 'walk2', 'wind', 'strike', 'cast'];
+    const cw = 220, ch = 240;
+    setup(COLS.length * cw + 10, keys.length * ch + 10);
+    keys.forEach((key, r) => {
+      COLS.forEach((col, c) => {
+        const cx = c * cw + cw / 2 + 4, gy = r * ch + ch - 26;
+        g.save();
+        g.fillStyle = 'rgba(0,0,0,0.28)'; g.beginPath(); g.ellipse(cx, gy, 46, 12, 0, 0, Math.PI * 2); g.fill();
+        let o = { x: cx, y: gy, h: 190, dir: 1, t: 1.2, seed: 0.4, moving: false, walkPhase: 0, atkP: null, castP: null, isBoss: /kingSlime|skelCap|lavaLord/.test(key), goldGoblin: key === 'goldGoblin' };
+        if (col === 'idle') { o.t = 1.0; }
+        else if (col === 'walk') { o.moving = true; o.walkPhase = 1.1; }
+        else if (col === 'walk2') { o.moving = true; o.walkPhase = 4.3; }
+        else if (col === 'wind') { o.atkP = 0.24; }
+        else if (col === 'strike') { o.atkP = 0.44; }
+        else if (col === 'follow') { o.atkP = 0.62; }
+        else if (col === 'castw') { o.castP = 0.36; o.castKind = 'boss'; }
+        else if (col === 'cast') { o.castP = 0.56; o.castKind = 'boss'; }
+        RIG.drawEnemy(g, key, o);
+        g.restore();
+        label(key + ' · ' + col, c * cw + 8, r * ch + 6);
+      });
+    });
+    document.title = 'done';
+  }
+  window.__previewReady = true;
+})();
+</script>
+</body>
+</html>
