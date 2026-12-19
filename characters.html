@@ -3,93 +3,108 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>전설 대장장이 — 캐릭터 도감</title>
+<title>포지 로드 — 30종 캐릭터 도록</title>
 <style>
   * { box-sizing: border-box; }
-  html, body { margin: 0; background: #08060e; color: #efe9ff; font-family: "Galmuri11","DungGeunMo","Apple SD Neo","Apple SD Gothic Neo","Malgun Gothic",sans-serif; }
-  body { padding: 16px 20px 14px; min-height: 100vh; display: flex; flex-direction: column; gap: 10px;
+  html, body { margin: 0; background: #08060e; color: #efe9ff; font-family: "Galmuri11","DungGeunMo","Apple SD Gothic Neo","Malgun Gothic",sans-serif; }
+  body { padding: 14px 16px 12px; min-height: 100vh; display: flex; flex-direction: column; gap: 8px;
     background-image:
-      radial-gradient(circle at 50% -10%, rgba(120,70,160,0.34), rgba(8,6,14,0) 62%),
+      radial-gradient(circle at 50% -12%, rgba(120,70,160,0.34), rgba(8,6,14,0) 60%),
       repeating-linear-gradient(0deg, #0d0a16 0 15px, #0b0813 15px 16px),
       repeating-linear-gradient(90deg, #0d0a16 0 15px, #0b0813 15px 16px);
   }
-  header { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
-  h1 { font-size: 25px; margin: 0; color: #ffd76a; letter-spacing: 2px; text-shadow: 2px 2px 0 #2a1a08, 0 0 18px rgba(255,190,80,.35); }
-  .sub { font-size: 12px; color: #b6a9d6; letter-spacing: .3px; }
+  header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  h1 { font-size: 22px; margin: 0; color: #ffd76a; letter-spacing: 1.5px; text-shadow: 2px 2px 0 #2a1a08, 0 0 16px rgba(255,190,80,.30); }
+  .sub { font-size: 11px; color: #b6a9d6; }
   .sub b { color: #ffd76a; }
-  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 11px; flex: 1 1 auto; }
-  .card { position: relative; display: flex; flex-direction: column; background: rgba(16,12,26,0.95); border: 2px solid #3a3450; padding: 9px 10px 10px; }
-  .card.on { border-color: #ffd76a; box-shadow: 0 0 0 1px #6a4a20 inset, 0 0 26px rgba(255,200,80,0.14); }
-  .no { position: absolute; left: 8px; top: 7px; font-size: 13px; color: #0d0a16; background: #ffd76a; padding: 1px 8px; font-weight: 700; }
-  .stage { display: flex; justify-content: center; align-items: flex-end; gap: 4px; flex: 1 1 auto; min-height: 210px; margin-top: 6px;
-    background: radial-gradient(circle at 50% 78%, rgba(96,64,140,0.30), rgba(10,8,16,0) 72%); }
-  canvas { image-rendering: pixelated; }
-  .cap { font-size: 9px; color: #7f75a0; text-align: center; margin-top: 2px; letter-spacing: .5px; }
-  .nm { font-size: 14px; color: #fff2cc; margin-top: 4px; }
-  .tr { font-size: 11px; color: #8ff7ff; margin-top: 4px; }
-  .ds { font-size: 10.5px; color: #b9afd0; line-height: 1.55; margin-top: 3px; min-height: 32px; }
-  .hd { font-size: 10px; color: #c9b6f5; border-top: 1px dashed #3f3858; margin-top: 8px; padding-top: 7px; line-height: 1.5; }
-  .hd b { color: #ffd76a; font-weight: 700; }
-  .badge { display: inline-block; font-size: 9px; color: #0d0a16; background: #8ff7ff; padding: 0 5px; margin-bottom: 3px; }
-  footer { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: #8b80ab; border-top: 1px solid #241f36; padding-top: 8px; }
-  footer .k { color: #ffd76a; }
-  footer .url { color: #8ff7ff; }
+  .grid { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; flex: 1 1 auto; }
+  .c { position: relative; background: rgba(16,12,26,0.95); border: 1px solid #302a46; padding: 3px 3px 4px; display: flex; flex-direction: column; align-items: center; }
+  .c.hidden { border-color: #4a3a6a; background: rgba(22,16,34,0.95); }
+  .c canvas { image-rendering: pixelated; }
+  .n { font-size: 9px; color: #f0eaff; margin-top: 2px; text-align: center; line-height: 1.15; }
+  .t { font-size: 8px; color: #8ff7ff; }
+  .hint { font-size: 7.5px; color: #9a8ac0; text-align: center; line-height: 1.25; margin-top: 2px; }
+  .badge { position: absolute; left: 2px; top: 2px; font-size: 8px; padding: 0 2px; color: #0d0a16; background: #8a7ab0; }
+  footer { display: flex; justify-content: space-between; font-size: 10px; color: #8b80ab; border-top: 1px solid #241f36; padding-top: 6px; }
+  .grade { color: #ffd76a; }
+  .legend { display: flex; gap: 4px; align-items: center; font-size: 9px; color: #a89cc8; }
+  .gchip { padding: 0 3px; color: #0d0a16; font-size: 8px; }
 </style>
 </head>
 <body>
 <header>
-  <h1>전설 대장장이 — 캐릭터 4종</h1>
-  <div class="sub">각 캐릭터는 저마다 다른 <b>고유 특성</b>과 <b>히든 전직</b>을 가집니다 · 왼쪽이 기본 모습, 오른쪽이 히든 전직 각성 모습</div>
+  <h1>포지 로드 — 30종 도트 캐릭터</h1>
+  <div class="sub">30종 전원 고유 패시브 · 시너지 태그 · <b>영혼 공명석</b> 등급(E~SSS+) · <b>???</b>는 히든 전직</div>
+  <div class="legend" id="legend"></div>
 </header>
 <div class="grid" id="grid"></div>
 <footer>
-  <div>조작 · <span class="k">WASD</span> 이동 · <span class="k">SPACE</span> 공격 · <span class="k">SHIFT</span> 대시 (모바일: 좌측 드래그 + 우측 버튼)</div>
-  <div>플레이 · <span class="url">kme17951-art.github.io/forge-loot-proto</span></div>
+  <div>8:8 오토배틀 · 스테이지 방치 파밍 · 장비 합성 · 5층마다 보스 · 투기장</div>
+  <div>kme17951-art.github.io/forge-loot-proto</div>
 </footer>
-<script src="js/sprites.js?v=19"></script>
+<script src="js/audio.js?v=5"></script>
+<script src="js/sprites.js?v=5"></script>
+<script src="js/data.js?v=5"></script>
 <script>
-const WEAP = ['hammer', 'sword', 'great', 'dagger'];
+// 등급 범례
+const lg = document.getElementById('legend');
+GRADES.forEach(g => {
+  const s = document.createElement('span');
+  s.className = 'gchip';
+  s.style.background = g.col;
+  s.textContent = g.l;
+  lg.appendChild(s);
+});
 const grid = document.getElementById('grid');
-function makeStage(def, i) {
-  const st = document.createElement('div');
-  st.className = 'stage';
-  const sprN = CHAR_SPR[def.id], sprA = CHAR_SPR[def.id + '_asc'];
-  // 기본 모습 7배
-  const cn = document.createElement('canvas');
-  cn.width = 16 * 7; cn.height = 16 * 7;
-  const xn = cn.getContext('2d'); xn.imageSmoothingEnabled = false;
-  xn.drawImage(sprN.out ? sprN.out.down[0] : sprN.down[0], 0, 0, 16 * 7 + 2, 16 * 7 + 2);
-  xn.save(); xn.translate(16 * 7 * 0.66, 16 * 7 * 0.62); xn.rotate(-0.35);
-  xn.drawImage(getWeaponSpriteO(WEAP[i], 2, false), -7 * 4, -14 * 4, 16 * 4, 16 * 4); xn.restore();
-  // 각성 모습 4배
-  const ca = document.createElement('canvas');
-  ca.width = 16 * 4; ca.height = 16 * 4;
-  const xa = ca.getContext('2d'); xa.imageSmoothingEnabled = false;
-  xa.drawImage(sprA.out ? sprA.out.down[0] : sprA.down[0], 0, 0, 16 * 4 + 2, 16 * 4 + 2);
-  xa.save(); xa.translate(16 * 4 * 0.66, 16 * 4 * 0.62); xa.rotate(-0.35);
-  xa.drawImage(getWeaponSpriteO(WEAP[i], 5, true), -7 * 2.5, -14 * 2.5, 16 * 2.5, 16 * 2.5); xa.restore();
-  st.appendChild(cn);
-  st.appendChild(ca);
-  return st;
-}
-CHAR_DEFS.forEach((def, i) => {
+const WEAPSCALE = 1.6;
+CHARS.forEach((def, i) => {
   const card = document.createElement('div');
-  card.className = 'card' + (i === 0 ? ' on' : '');
-  card.innerHTML = '<div class="no">' + (i + 1) + '</div>';
-  card.appendChild(makeStage(def, i));
-  const info = document.createElement('div');
-  info.innerHTML =
-    '<div class="nm">' + def.name + '</div>' +
-    '<div class="tr">특성 · ' + def.trait.name + '</div>' +
-    '<div class="ds">' + def.trait.desc + '</div>' +
-    '<div class="hd"><span class="badge">HIDDEN</span><br><b>' + def.asc.name + '</b><br>' +
-    '조건 · ' + def.asc.cond.text + '<br>' +
-    '패시브 · ' + def.asc.passive.desc + '</div>';
-  card.appendChild(info);
-  card.addEventListener('click', () => {
-    document.querySelectorAll('.card').forEach(c => c.classList.remove('on'));
-    card.classList.add('on');
-  });
+  card.className = 'c' + (def.hidden ? ' hidden' : '');
+  const isHidden = !!def.hidden;
+  // 스프라이트
+  const size = 46;
+  const cvs = document.createElement('canvas');
+  cvs.width = size; cvs.height = size;
+  const x = cvs.getContext('2d');
+  x.imageSmoothingEnabled = false;
+  const set = CHAR_SPR[def.id];
+  if (isHidden) {
+    // 히든은 실루엣으로
+    x.globalAlpha = 0.55;
+    x.drawImage(tintSprite(set.down[0], '#05040a', 1), 0, 0, size, size);
+    x.globalAlpha = 1;
+    x.strokeStyle = '#4a3a6a'; x.lineWidth = 1; x.strokeRect(0.5, 0.5, size - 1, size - 1);
+  } else {
+    x.drawImage(set.out ? set.out.down[0] : set.down[0], 0, 0, size + 2, size + 2);
+    // 무기
+    const wp = def.weapon;
+    x.save();
+    x.translate(size * 0.70, size * 0.60);
+    x.rotate(-0.45);
+    x.drawImage(getWeaponSpriteO(wp, 3, false), -size * 0.34, -size * 0.62, size * 0.68, size * 0.68);
+    x.restore();
+  }
+  card.appendChild(cvs);
+  const nm = document.createElement('div');
+  nm.className = 'n';
+  nm.textContent = isHidden ? '???' : def.name;
+  card.appendChild(nm);
+  const tg = document.createElement('div');
+  tg.className = 't';
+  tg.textContent = def.tag + ' · ' + def.role;
+  card.appendChild(tg);
+  if (isHidden) {
+    const h = document.createElement('div');
+    h.className = 'hint';
+    h.textContent = '“' + def.hint + '”';
+    card.appendChild(h);
+  } else {
+    const b = document.createElement('div');
+    b.className = 'badge';
+    b.style.background = ['#9a9aa8', '#8fdc6a', '#4fb7ff', '#b26bf0', '#ffc63f', '#ff6a3d', '#ff3a8a', '#fff0a0', '#8ff7ff'][i % 9];
+    b.textContent = GRADES[i % 9].l;
+    card.appendChild(b);
+  }
   grid.appendChild(card);
 });
 </script>
