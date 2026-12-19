@@ -197,6 +197,10 @@ async def main():
     seconds = float(args[args.index('--seconds') + 1]) if '--seconds' in args else 80.0
     strip_path = args[args.index('--strip') + 1] if '--strip' in args else None
     battle_path = args[args.index('--battle') + 1] if '--battle' in args else None
+    if strip_path and not os.path.isabs(strip_path):
+        strip_path = str(ROOT / strip_path)
+    if battle_path and not os.path.isabs(battle_path):
+        battle_path = str(ROOT / battle_path)
     shoot_strip = '--no-strip' not in args
 
     errs = []
@@ -286,10 +290,12 @@ async def main():
                             vis += 1
                     any_atk = any(u.get('atkAnim', 0) > 0 for u in p['squad'])
                     if (len(p['squad']) >= 4 and vis >= 2 and (p['slashes'] > 0 or p['shots'] > 0 or p['pops'] > 0)
-                            and 150 < lsx < W - 150 and 170 < lsy < H - 130):
-                        sc = len(p['squad']) * 3 + min(vis, 6) * 2 + min(p['slashes'], 4) * 4 + min(p['shots'], 2) * 4 + (5 if any_atk else 0) + min(p['parts'], 80) * 0.05
+                            and 280 < lsx < W - 280 and 220 < lsy < H - 200):
+                        sc = len(p['squad']) * 3 + min(vis, 6) * 2 + min(p['slashes'], 4) * 5 + min(p['shots'], 2) * 4 + (6 if any_atk else 0) + min(p['parts'], 80) * 0.04
                         if p['wave'] >= 2:
                             sc += 3
+                        if p['slashes'] == 0 and p['shots'] == 0:
+                            sc -= 8
                         if sc > battle_score and (time.time() - shots.get('battle_t', 0) > 0.8):
                             battle_score = sc
                             shots['battle'] += 1; shots['battle_t'] = time.time()
