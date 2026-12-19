@@ -3,6 +3,7 @@ from playwright.async_api import async_playwright
 
 BASE = os.environ.get("BASE_URL", "file:///workspace/work/forge-loot-proto/")
 OUT = os.environ.get("OUT_DIR", "/workspace/downloads/")
+PREFIX = os.environ.get("PREFIX", "forge-r2-")
 
 async def hot_box(pg, id, data=None, data_is_str=False):
     return await pg.evaluate("""([id, data, useData]) => {
@@ -67,14 +68,14 @@ async def main():
         await click_hot(pg, "roster")
         await pg.wait_for_timeout(500)
         # NEW 요약 / 출전중 배지 / NEW 글로우 스크린샷
-        await pg.screenshot(path=OUT + "forge-r2-roster.png")
+        await pg.screenshot(path=OUT + PREFIX + "roster.png")
         report["roster_state"] = await pg.evaluate("() => ({ open: !!G.rosterOpen, newN: CHARS.filter(c=>SAVE.newChars[c.id]).length })")
 
         # ── 2) 도감에서 NEW 캐릭터(necromancer) 실제 클릭 → 종이인형 장비창 ──
         await click_hot(pg, "charSlot", "necromancer", use_data=True, wait=350)
         report["char_open"] = await pg.evaluate("() => ({ screen: G.screen, sel: G.selectedChar, newCleared: !SAVE.newChars.necromancer })")
         await pg.wait_for_timeout(700)  # 스탠딩 이미지 로드 대기
-        await pg.screenshot(path=OUT + "forge-r2-paperdoll.png")
+        await pg.screenshot(path=OUT + PREFIX + "paperdoll.png")
         # < > 전환 실클릭
         await click_hot(pg, "charNext", wait=300)
         c1 = await pg.evaluate("() => G.selectedChar")
@@ -96,7 +97,7 @@ async def main():
         row_after = await pg.evaluate("() => rowOf(G.selectedChar)")
         report["enhance_click"] = {"before": before_plus, "after": after_plus, "row": row_after}
         await pg.wait_for_timeout(300)
-        await pg.screenshot(path=OUT + "forge-r2-paperdoll-after.png")
+        await pg.screenshot(path=OUT + PREFIX + "paperdoll-after.png")
         await click_hot(pg, "close", wait=250)   # 상세 닫기 → 도감 복귀
         report["back_to_roster"] = await pg.evaluate("() => ({ roster: !!G.rosterOpen, screen: G.screen })")
         await click_hot(pg, "close", wait=250)   # 도감 닫기
@@ -104,17 +105,17 @@ async def main():
         # ── 3) 던전 모달: 벤치 '던전' 실클릭 → 골드 고블린 입장 ──
         await click_hot(pg, "dungeonOpen", wait=300)
         await pg.wait_for_timeout(250)
-        await pg.screenshot(path=OUT + "forge-r2-dungeon.png")
+        await pg.screenshot(path=OUT + PREFIX + "dungeon.png")
         report["dungeon_modal"] = await pg.evaluate("() => ({ screen: G.screen, farmSel: G.farmSel })")
         await click_hot(pg, "dgEnter", "goblin", use_data=True, wait=400)
         report["dungeon_start"] = await pg.evaluate("() => ({ mode: G.mode, name: G.battle && G.battle.dungeon && G.battle.dungeon.def.name, time: G.battle && G.battle.dungeon && G.battle.dungeon.time, screen: G.screen })")
         await pg.wait_for_timeout(2600)
-        await pg.screenshot(path=OUT + "forge-r2-dungeon-battle.png")
+        await pg.screenshot(path=OUT + PREFIX + "dungeon-battle.png")
         # 골드 고블린 실제 처치 유도(빠른 종료를 위해 시간 단축 후 정산)
         await pg.evaluate("() => { if (G.battle && G.battle.dungeon) { G.battle.introT = 0; G.battle.t = G.battle.dungeon.time + 0.02; } }")
         await pg.wait_for_timeout(600)
         report["dungeon_result"] = await pg.evaluate("() => G.dungeonResult ? ({ type: G.dungeonResult.type, win: G.dungeonResult.win, gold: G.dungeonResult.gold, kills: G.dungeonResult.kills }) : null")
-        await pg.screenshot(path=OUT + "forge-r2-dungeon-result.png")
+        await pg.screenshot(path=OUT + PREFIX + "dungeon-result.png")
         await click_hot(pg, "dgLeave", wait=500)
         report["after_dungeon"] = await pg.evaluate("() => ({ mode: G.mode, screen: G.screen, battle: G.battle && G.battle.mode })")
 
@@ -125,7 +126,7 @@ async def main():
         await click_hot(pg, "trainUp", "atk", use_data=True, wait=250)
         t1 = await pg.evaluate("() => SAVE.training.atk || 0")
         report["training"] = {"before": t0, "after": t1}
-        await pg.screenshot(path=OUT + "forge-r2-training.png")
+        await pg.screenshot(path=OUT + PREFIX + "training.png")
         await click_hot(pg, "close", wait=250)
 
         # ── 5) 소환 결과: 큰 등급 배지 + NEW 유지 ──
@@ -133,18 +134,18 @@ async def main():
         await pg.evaluate("() => { SAVE.gold = 900000; }")
         await click_hot(pg, "summon10", wait=700)
         await pg.wait_for_timeout(900)
-        await pg.screenshot(path=OUT + "forge-r2-gacha.png")
+        await pg.screenshot(path=OUT + PREFIX + "gacha.png")
         report["gacha"] = await pg.evaluate("() => ({ open: !!G.gacha, n: G.gacha && G.gacha.results.length, labels: G.gacha ? G.gacha.results.slice(0,4).map(r => gradeBadgeLabel(GRADES[r.grade])) : [], newN: CHARS.filter(c=>SAVE.newChars[c.id]).length })")
         await click_hot(pg, "gachaOk", wait=300)
         report["gacha_after_ok"] = await pg.evaluate("() => ({ open: !!G.gacha, roster: !!G.rosterOpen, newN: CHARS.filter(c=>SAVE.newChars[c.id]).length })")
         await pg.wait_for_timeout(200)
-        await pg.screenshot(path=OUT + "forge-r2-roster-new.png")
+        await pg.screenshot(path=OUT + PREFIX + "roster-new.png")
         await click_hot(pg, "close", wait=250)
 
         # ── 6) 전장 전투 + 궁극기 HD 컷인 DOM 오버레이 ──
         await pg.evaluate("() => { G.speed = 1; G.autoUlt = false; SAVE.autoUlt = false; startBattle('stage'); }")
         await pg.wait_for_timeout(2200)
-        await pg.screenshot(path=OUT + "forge-r2-battle.png")
+        await pg.screenshot(path=OUT + PREFIX + "battle.png")
         # 궁극기 발동 → DOM 오버레이 캡처
         await pg.evaluate("""() => {
             const u = G.battle.units.find(x => x.side === 'ally' && x.charId === 'wanderer') || G.battle.units.find(x => x.side === 'ally' && x.charId);
@@ -160,7 +161,7 @@ async def main():
                      canvasCss: (() => { const c = document.getElementById('game'); return Math.round(c.getBoundingClientRect().width); })() };
         }""")
         report["ult_overlay"] = ov
-        await pg.screenshot(path=OUT + "forge-r2-ult-cutin.png")
+        await pg.screenshot(path=OUT + PREFIX + "ult-cutin.png")
         await pg.wait_for_timeout(1200)
         report["ult_layer_after"] = await pg.evaluate("() => document.getElementById('ult-layer').classList.contains('on')")
 
@@ -170,7 +171,7 @@ async def main():
             if (u && !u.dead) { u.mana = 100; castUlt(G.battle, u); }
         }""")
         await pg.wait_for_timeout(230)
-        await pg.screenshot(path=OUT + "forge-r2-ult-cutin2.png")
+        await pg.screenshot(path=OUT + PREFIX + "ult-cutin2.png")
         await pg.wait_for_timeout(1300)
 
         # ── 7) 패배 배너가 소환 오버레이 위로 겹치지 않는지 (레이어 규칙) ──
@@ -183,7 +184,7 @@ async def main():
         }""")
         await pg.wait_for_timeout(500)
         # 스크린샷에서 모달 위에 패배 배너가 없어야 함 (draw 순서 검증)
-        await pg.screenshot(path=OUT + "forge-r2-gacha-overlay-layering.png")
+        await pg.screenshot(path=OUT + PREFIX + "gacha-overlay-layering.png")
         report["layer_check"] = await pg.evaluate("() => ({ gacha: !!G.gacha, msgT: G.msgT })")
         await pg.evaluate("() => { G.gacha = null; G.rosterOpen = false; }")
 
@@ -206,19 +207,19 @@ async def main():
         await pg2.wait_for_timeout(500)
         await pg2.evaluate("() => { G.rosterOpen = true; }")
         await pg2.wait_for_timeout(500)
-        await pg2.screenshot(path=OUT + "forge-r2-mobile-roster.png")
+        await pg2.screenshot(path=OUT + PREFIX + "mobile-roster.png")
         await pg2.evaluate("() => { G.rosterOpen = false; G.charFromRoster = true; G.screen = 'roster'; G.selectedChar = 'wanderer'; }")
         await pg2.wait_for_timeout(800)
-        await pg2.screenshot(path=OUT + "forge-r2-mobile-paperdoll.png")
+        await pg2.screenshot(path=OUT + PREFIX + "mobile-paperdoll.png")
         await pg2.evaluate("() => { G.selectedChar = null; G.screen = 'dungeon'; }")
         await pg2.wait_for_timeout(400)
-        await pg2.screenshot(path=OUT + "forge-r2-mobile-dungeon.png")
+        await pg2.screenshot(path=OUT + PREFIX + "mobile-dungeon.png")
         await pg2.evaluate("() => { G.screen = 'training'; }")
         await pg2.wait_for_timeout(300)
-        await pg2.screenshot(path=OUT + "forge-r2-mobile-training.png")
+        await pg2.screenshot(path=OUT + PREFIX + "mobile-training.png")
         await pg2.evaluate("() => { G.screen = 'battle'; SAVE.gold = 999999; doSummon(10); }")
         await pg2.wait_for_timeout(1200)
-        await pg2.screenshot(path=OUT + "forge-r2-mobile-gacha.png")
+        await pg2.screenshot(path=OUT + PREFIX + "mobile-gacha.png")
         report["errors_mobile"] = e2[:10]
         await b.close()
     print(json.dumps(report, ensure_ascii=False, indent=1))
