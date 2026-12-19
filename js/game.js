@@ -317,7 +317,7 @@ function buildFloor(floor) {
 
   // 바닥 장식 (해골/뼈/자갈/균열/이끼)
   G.decor = [];
-  const decorN = 26 + G.floor * 4;
+  const decorN = 62 + G.floor * 6;
   for (let i = 0; i < decorN; i++) {
     const x = 26 + Math.random() * (al.w - 52), y = 30 + Math.random() * (al.h - 56);
     G.decor.push({ x, y, kind: pick(['bones', 'bones', 'pebble', 'pebble', 'crack', 'crack', 'skull', 'moss', 'rubble']), flip: Math.random() < 0.5, t: Math.random() * 6 });
@@ -327,7 +327,7 @@ function buildFloor(floor) {
   for (let i = 1; i <= cols; i++) for (let j = 1; j <= rows; j++) {
     const x = i * (al.w / (cols + 1)), y = j * (al.h / (rows + 1));
     if (Math.hypot(x - al.w / 2, y - al.h / 2) < 90) continue;
-    if (Math.random() < 0.78) G.props.push({ x, y, kind: Math.random() < 0.6 ? 'pillar' : 'brazier', r: 7 });
+    if (Math.random() < 0.9) G.props.push({ x, y, kind: Math.random() < 0.55 ? 'pillar' : 'brazier', r: 7 });
   }
   // 벽 횃불
   const torchN = 8 + floor * 2;

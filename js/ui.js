@@ -133,7 +133,9 @@ function drawPlayerSprite() {
     const sprW = it ? getWeaponSpriteO(it.type, it.rarity, it.awaken) : null;
     if (sprW) {
       ctx.save();
-      ctx.translate(px, py - 6 + bob);
+      const hx = px + (P.dir === 'right' ? 4 : P.dir === 'left' ? -4 : 0);
+      const hy = py - 6 + bob + (P.dir === 'down' ? 2 : 0);
+      ctx.translate(hx, hy);
       ctx.rotate(ang + Math.PI / 2);
       ctx.drawImage(sprW, -9, -16, 18, 18);
       ctx.restore();
