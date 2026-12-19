@@ -364,7 +364,7 @@ function drawHUD() {
     ctx.fillRect(bx2 - 2, by2 - 2, bw + 4, bh2 + 4);
     ctx.fillStyle = '#2a0d10'; ctx.fillRect(bx2, by2, bw, bh2);
     const ratio2 = clamp(b.hp / b.maxHp, 0, 1);
-    ctx.fillStyle = b.def.color;
+    ctx.fillStyle = darken(b.def.color, 0.42);
     ctx.fillRect(bx2, by2, Math.round(bw * ratio2), bh2);
     ctx.fillStyle = 'rgba(255,255,255,0.30)';
     ctx.fillRect(bx2, by2, Math.round(bw * ratio2), 2);
