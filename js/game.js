@@ -5,7 +5,7 @@
 const cv = document.getElementById('game');
 const ctx = cv.getContext('2d');
 
-const V = { w: 360, h: 240, scale: 3, cssW: 0, cssH: 0, dpr: 1 };
+const V = { w: 360, h: 240, scale: 3, cssW: 0, cssH: 0, dpr: 1, res: 1 };  // res = 캔버스 백킹 스토어 고해상도 배율(고해상도 DPR 스케일링)
 const LAYOUT = { hud: 40, field: { x: 0, y: 40, w: 360, h: 150 }, bench: { x: 0, y: 190, w: 360, h: 50 }, portrait: true };
 
 function resize() {
@@ -22,12 +22,17 @@ function resize() {
   V.scale = s;
   V.w = Math.floor(cssW / s);
   V.h = Math.floor(cssH / s);
-  cv.width = Math.floor(cssW * dpr);
-  cv.height = Math.floor(cssH * dpr);
+  // 고해상도 DPR 스케일링: 백킹 스토어를 CSS px × devicePixelRatio × 슈퍼샘플(최소 1.5배)로 잡아
+  // 저해상도 가상 픽셀 그리드의 뭉개짐 없이 HD 스탠딩 일러스트를 선명하게 그린다.
+  const hd = Math.max(dpr, 1.5);
+  V.res = hd;
+  cv.width = Math.max(1, Math.floor(cssW * hd));
+  cv.height = Math.max(1, Math.floor(cssH * hd));
   cv.style.width = cssW + 'px';
   cv.style.height = cssH + 'px';
-  ctx.setTransform(dpr * s, 0, 0, dpr * s, 0, 0);
-  ctx.imageSmoothingEnabled = false;
+  ctx.setTransform(hd * s, 0, 0, hd * s, 0, 0);
+  ctx.imageSmoothingEnabled = true;          // 고화질 SD 일러스트 선명 렌더링(스무딩 ON)
+  ctx.imageSmoothingQuality = 'high';
   computeLayout();
   rescaleBattle();
 }
@@ -1215,8 +1220,8 @@ function dealDamage(b, src, tgt, dmg, crit, kind) {
   tgt.hurtT = 0.18;
   const isMagic = kind === 'magic' || kind === 'ult' || kind === 'skill';
   addText(b, tgt.x + rand(-3, 3), tgt.y - (tgt.size || 18) * 1.1, val, crit ? '#ffe27a' : (tgt.side === 'ally' ? '#ff8a8a' : '#ffffff'), crit ? 2 : 1);
-  addFx(b, { kind: 'impact', x: tgt.x, y: tgt.y - (tgt.size || 18) * 0.55, col: isMagic ? '#ffd6a8' : '#fff6e8', r: crit ? 13 : 8, life: crit ? 0.24 : 0.17, t: 0 });
-  addFx(b, { kind: 'spark', x: tgt.x, y: tgt.y - (tgt.size || 18) * 0.55, col: crit ? '#ffe27a' : '#ffd9a0', n: crit ? 9 : 5, speed: crit ? 120 : 85, life: 0.3, t: 0, seed: Math.random() * 10 });
+  addFx(b, { kind: 'impact', x: tgt.x, y: tgt.y - (tgt.size || 18) * 0.55, col: isMagic ? '#ffd6a8' : '#fff6e8', r: crit ? 15 : 10, life: crit ? 0.24 : 0.17, t: 0 });
+  addFx(b, { kind: 'spark', x: tgt.x, y: tgt.y - (tgt.size || 18) * 0.55, col: crit ? '#ffe27a' : '#ffd9a0', n: crit ? 12 : 7, speed: crit ? 145 : 105, life: 0.3, t: 0, seed: Math.random() * 10 });
   if (crit) {
     SFX.crit(); shake(1.5);
     addFx(b, { kind: 'critRing', x: tgt.x, y: tgt.y - 8, col: '#ffe27a', life: 0.34, t: 0, r: 22 });
@@ -1469,10 +1474,10 @@ function castUlt(b, u) {
   const fxk = c.ult.fx || 'swordwave';
   const asc = !!u.asc;
   const ultMul = 1 + (asc && u.charId === 'paladin' ? 0.4 : 0);
-  // 연출: 화면 살짝 어두워짐 + 캐릭터 이름/스킬명 번쩍 + 쉐이크 + 히트스톱
+  // 연출: 화면을 가리는 컷인 없이 전장 자체의 스킬 이펙트 + 쉐이크 + 히트스톱 (암전은 최소화)
   showUltBanner(u, c, col);
-  G.dim = Math.max(G.dim || 0, 0.62);
-  G.whiteFlash = Math.max(G.whiteFlash || 0, 0.55);
+  G.dim = Math.max(G.dim || 0, 0.16);
+  G.whiteFlash = Math.max(G.whiteFlash || 0, 0.30);
   G.zoomPulse = 1; G.ultFocus = { x: u.x, y: u.y, col, t: 0 };
   hitstop(0.085); shake(8.5);
   addFx(b, { kind: 'ultAura', x: u.x, y: u.y, col, life: 1.15, t: 0 });

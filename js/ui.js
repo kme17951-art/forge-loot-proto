@@ -55,6 +55,315 @@ function drawStanding(charId, cx, cy, w, h, opt) {
   ctx.restore();
   return true;
 }
+function standingReady(id) { const im = standingImg(id); return !!(im && im.complete && im.naturalWidth); }
+
+/* ═════════ 고화질 SD 전장 스프라이트: standings(아군)·enemies(적) webp + 2D 액션 모션 ═════════ */
+const ENEMY_IMG = {};
+function enemyImg(kind) {
+  let im = ENEMY_IMG[kind];
+  if (!im) {
+    if (typeof Image === 'undefined') return null;
+    im = new Image();
+    im.src = 'assets/enemies/' + kind + '.webp';
+    ENEMY_IMG[kind] = im;
+  }
+  return im;
+}
+/* 적 kind → 대표 5종 HD 스프라이트(goblin·imp·wolf·goldGoblin·boss) 재사용 + 크기/틴트로 변형 */
+const ENEMY_ART_MAP = {
+  goblin: { kind: 'goblin', h: 40 },
+  goldGoblin: { kind: 'goldGoblin', h: 42 },
+  slime: { kind: 'goblin', h: 32, tint: '#74d65e' },
+  skeleton: { kind: 'goblin', h: 42, tint: '#c6d2e2' },
+  imp: { kind: 'imp', h: 40 },
+  wolf: { kind: 'wolf', h: 38 },
+  bat: { kind: 'imp', h: 30, tint: '#8a6ce0' },
+  kingSlime: { kind: 'boss', h: 56, tint: '#5cc95c' },
+  skelCap: { kind: 'boss', h: 60, tint: '#8ff7ff' },
+  lavaLord: { kind: 'boss', h: 62, tint: '#ff7a2a' },
+  boss: { kind: 'boss', h: 62 },
+  stoneGolemF: { kind: 'goblin', h: 46, tint: '#9a9a8a' }
+};
+const HD_CACHE = { tint: {} };
+function hdTintCanvas(kind, tint) {
+  const key = kind + '|' + tint;
+  if (HD_CACHE.tint[key]) return HD_CACHE.tint[key];
+  const im = enemyImg(kind);
+  if (!im || !im.complete || !im.naturalWidth) return null;
+  const c = document.createElement('canvas');
+  c.width = im.naturalWidth; c.height = im.naturalHeight;
+  const x = c.getContext('2d');
+  x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
+  x.drawImage(im, 0, 0);
+  x.globalCompositeOperation = 'source-atop';
+  x.globalAlpha = 0.55;
+  x.fillStyle = tint; x.fillRect(0, 0, c.width, c.height);
+  HD_CACHE.tint[key] = c;
+  return c;
+}
+/* 원본 알파 마스크를 유지한 단색 오버레이 캐시(흰색 피격 플래시 · 붉은 피격 · ??? 실루엣) */
+const HD_OVER = { white: {}, sil: {}, red: {} };
+function hdOverlay(cache, src, cacheKey, color) {
+  if (cache[cacheKey]) return cache[cacheKey];
+  if (!src) return null;
+  const sw = src.naturalWidth || src.width || 0, sh = src.naturalHeight || src.height || 0;
+  if (!sw || !sh) return null;
+  const w = Math.max(32, Math.round(sw / 2)), h = Math.max(32, Math.round(sh / 2));
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d');
+  x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
+  x.drawImage(src, 0, 0, w, h);
+  x.globalCompositeOperation = 'source-in';
+  x.fillStyle = color; x.fillRect(0, 0, w, h);
+  cache[cacheKey] = c;
+  return c;
+}
+/* 상단 HUD 궁극기 칩용: standings 상반신/얼굴 크롭(위쪽 50%) — 머리가 잘리지 않고 한눈에 보이게 */
+function drawStandingHead(charId, x, y, w, h, opt) {
+  opt = opt || {};
+  const im = standingImg(charId);
+  if (!im || !im.complete || !im.naturalWidth) return false;
+  const sw = im.naturalWidth * 0.78, sh = im.naturalHeight * 0.5;
+  const sx = im.naturalWidth * 0.11, sy = 0;
+  const r = sw / sh;
+  let dw = w, dh = w / r;
+  if (dh > h) { dh = h; dw = h * r; }
+  ctx.save();
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  if (opt.alpha != null) ctx.globalAlpha = Math.min(1, (ctx.globalAlpha == null ? 1 : ctx.globalAlpha) * opt.alpha);
+  ctx.drawImage(im, sx, sy, sw, sh, x + (w - dw) / 2, y + (h - dh), dw, dh);
+  ctx.restore();
+  return true;
+}
+/* 미보유 도감 ??? 실루엣: standings 투명 알파 마스크를 어두운 실루엣으로 */
+function drawStandingSilhouette(charId, cx, cy, w, h, opt) {
+  opt = opt || {};
+  const im = standingImg(charId);
+  if (!im || !im.complete || !im.naturalWidth) return false;
+  const sil = hdOverlay(HD_OVER.sil, im, 'stand:' + charId, '#3d3660');
+  if (!sil) return false;
+  const r = im.naturalWidth / im.naturalHeight;
+  let dw = w, dh = w / r;
+  if (dh > h) { dh = h; dw = h * r; }
+  ctx.save();
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  if (opt.alpha != null) ctx.globalAlpha = Math.min(1, (ctx.globalAlpha == null ? 1 : ctx.globalAlpha) * opt.alpha);
+  ctx.drawImage(sil, cx - dw / 2, cy + h / 2 - dh, dw, dh);
+  ctx.restore();
+  return true;
+}
+/* 발밑 그림자 + 오라 링 */
+function drawFootAura(cx, baseY, wide, ring, t, seed, scale) {
+  const rp = 0.72 + 0.28 * Math.sin(t * 5 + (seed || 0));
+  const rx = wide * 0.42 * (scale || 1), ry = rx * 0.4;
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0.42)';
+  ctx.beginPath(); ctx.ellipse(cx, baseY - 1, rx * 0.72, ry * 0.66, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.globalCompositeOperation = 'lighter';
+  const grd = ctx.createRadialGradient(cx, baseY - 1, 1, cx, baseY - 1, rx * 1.2);
+  grd.addColorStop(0, hexA(ring, 0.30 * rp)); grd.addColorStop(0.55, hexA(ring, 0.13 * rp)); grd.addColorStop(1, hexA(ring, 0));
+  ctx.fillStyle = grd;
+  ctx.beginPath(); ctx.ellipse(cx, baseY - 1, rx * 1.2, ry * 1.2, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = hexA(ring, 0.88 * rp); ctx.lineWidth = 1.25;
+  ctx.beginPath(); ctx.ellipse(cx, baseY - 1, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = hexA('#ffffff', 0.5 * rp); ctx.lineWidth = 0.6;
+  ctx.beginPath(); ctx.ellipse(cx, baseY - 1, rx * 0.68, ry * 0.68, 0, 0, Math.PI * 2); ctx.stroke();
+  for (let i = 0; i < 4; i++) {
+    const aa = t * 2.4 + i * Math.PI / 2;
+    ctx.fillStyle = hexA(i % 2 ? '#ffffff' : ring, 0.9 * rp);
+    ctx.beginPath(); ctx.arc(cx + Math.cos(aa) * rx, baseY - 1 + Math.sin(aa) * ry, 0.9, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+/* 고화질 SD 캐릭터 2D 액션 모션: 숨쉬기 바운스 · 전방 기울임+먼지 · 돌진/회전 스윙 · 원거리 반동 · 피격 플래시+넉백 */
+function drawHDBattleSprite(src, o) {
+  if (!src) return false;
+  const sw = src.naturalWidth || src.width || 0, sh = src.naturalHeight || src.height || 0;
+  if (!sw || !sh) return false;
+  const h = o.h || 46, dw = h * (sw / sh), dh = h;
+  const t = o.t || 0, seed = o.seed || 0;
+  const flip = o.flip ? -1 : 1;
+  const moving = o.anim === 'move';
+  const br = Math.sin(t * 3.3 + seed);                         // 숨쉬기
+  let sx = 1 - 0.02 * br, sy = 1 + 0.032 * br;                 // squash & stretch
+  let ox = 0, oy = 0, rot = 0;
+  if (moving) {
+    const hop = Math.abs(Math.sin(t * 9 + seed));
+    oy = -hop * 2.2; rot = 0.13 + 0.02 * Math.sin(t * 9 + seed);  // 전방 기울임 + 바운스
+    sy *= 1 + 0.03 * hop; sx *= 1 - 0.02 * hop;
+  }
+  if (o.atkP != null) {
+    const p = Math.max(0, Math.min(1, o.atkP));
+    if (o.ranged) {                                             // 원거리/마법: 발사 순간 반동 킥백(-8px)
+      const rec = Math.sin(Math.PI * Math.min(1, p * 1.25));
+      ox = -8 * rec; rot = -0.10 * rec; sy *= 1 - 0.03 * rec; sx *= 1 + 0.02 * rec;
+    } else {                                                    // 근접: 백스윙(-18°) → 다운스윙(+25°) 스냅 + 큰 전진 러쉬
+      const wind = p < 0.18 ? Math.sin(Math.PI * 0.5 * (p / 0.18)) : Math.max(0, 1 - (p - 0.18) / 0.2);
+      const strike = p <= 0.15 ? 0 : Math.sin(Math.PI * Math.min(1, (p - 0.15) / 0.62));
+      ox = 18 * strike; rot = -0.31 * wind + 0.44 * strike;
+      sy *= 1 + 0.085 * strike; sx *= 1 - 0.05 * strike;
+    }
+  }
+  if (o.cast) { oy -= 1.3 + 0.9 * Math.sin(t * 13); sy *= 1.025; }
+  if (o.hurt > 0.03) { ox -= 7.2 * o.hurt; rot -= 0.15 * o.hurt; sy *= 1 - 0.04 * o.hurt; }   // 피격 넉백(뒤로 살짝)
+  const cx = o.x, baseY = o.y;
+  // 발밑 오라 링 + 그림자
+  if (!o.noRing) drawFootAura(cx, baseY, dw * 1.05, o.ring || '#ffd76a', t, seed, o.ringScale || 1);
+  // 이동 시 발밑 먼지 퍼프
+  if (moving) {
+    ctx.save();
+    for (let i = 0; i < 3; i++) {
+      const pu = (t * 1.9 + i / 3) % 1;
+      ctx.fillStyle = 'rgba(214,204,184,' + (0.42 * (1 - pu)).toFixed(3) + ')';
+      ctx.beginPath(); ctx.arc(cx - flip * (5 + pu * 14), baseY - 1 - pu * 2.5, 1.0 + pu * 2.6, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+  // 각성/시전 오라
+  if (o.aura) {
+    const pulse = 0.6 + Math.sin(t * 4) * 0.2;
+    ctx.save(); ctx.globalAlpha = 0.4 * pulse;
+    const gr = ctx.createRadialGradient(cx, baseY - dh * 0.45, 1, cx, baseY - dh * 0.45, dh * 0.62);
+    gr.addColorStop(0, o.aura); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = gr; ctx.fillRect(cx - dh * 0.7, baseY - dh * 1.15, dh * 1.4, dh * 1.4);
+    ctx.restore();
+  }
+  ctx.save();
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.translate(cx + ox * flip, baseY + oy);
+  ctx.rotate(rot * flip);
+  ctx.scale(flip, 1);
+  ctx.scale(sx, sy);
+  if (o.alpha != null) ctx.globalAlpha = Math.min(1, (ctx.globalAlpha == null ? 1 : ctx.globalAlpha) * o.alpha);
+  ctx.drawImage(src, -dw / 2, -dh, dw, dh);
+  // 피격 시 흔색 플래시 / 붉은 피격 틴트
+  const flash = o.flash || 0, hurt = o.hurt || 0;
+  if (flash > 0.03 && o.overKey) {
+    const wt = hdOverlay(HD_OVER.white, src, o.overKey, '#ffffff');
+    if (wt) { ctx.save(); ctx.globalAlpha = Math.min(1, (ctx.globalAlpha || 1) * flash); ctx.drawImage(wt, -dw / 2, -dh, dw, dh); ctx.restore(); }
+  } else if (hurt > 0.03 && o.overKey) {
+    const rt = hdOverlay(HD_OVER.red, src, o.overKey, '#ff5a4a');
+    if (rt) { ctx.save(); ctx.globalAlpha = Math.min(1, (ctx.globalAlpha || 1) * hurt * 0.42); ctx.drawImage(rt, -dw / 2, -dh, dw, dh); ctx.restore(); }
+  }
+  ctx.restore();
+  // ── 공격 액션 이펙트: 근접 큰 발광 검기 궤적 / 원거리 발사 섬광 ──
+  if (o.atkP != null) {
+    const p = Math.max(0, Math.min(1, o.atkP));
+    const swCol = o.slashCol || o.ring || '#ffd76a';
+    if (!o.ranged) {
+      const strike = p <= 0.15 ? 0 : Math.sin(Math.PI * Math.min(1, (p - 0.15) / 0.62));
+      if (strike > 0.04) {
+        const aS = flip > 0 ? -1.35 : Math.PI + 1.35;
+        const aE = flip > 0 ? 0.78 : Math.PI - 0.78;
+        const aN = aS + (aE - aS) * strike;
+        const ccw = flip < 0;
+        const arcCx = cx + flip * 9, arcCy = baseY - dh * 0.5, R = dh * 0.58;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = hexA(swCol, 0.32 * strike); ctx.lineWidth = 7.2;
+        ctx.beginPath(); ctx.arc(arcCx, arcCy, R * 1.04, aS, aN, ccw); ctx.stroke();
+        ctx.strokeStyle = hexA(swCol, 0.78 * strike); ctx.lineWidth = 4.2;
+        ctx.beginPath(); ctx.arc(arcCx, arcCy, R, aS, aN, ccw); ctx.stroke();
+        ctx.strokeStyle = hexA('#ffffff', 0.9 * strike); ctx.lineWidth = 1.7;
+        ctx.beginPath(); ctx.arc(arcCx, arcCy, R * 0.96, aS, aN, ccw); ctx.stroke();
+        ctx.restore();
+      }
+    } else {
+      const fl = Math.max(0, 1 - p / 0.45);
+      if (fl > 0.04) {
+        const mx = cx + flip * dw * 0.30, my = baseY - dh * 0.55;
+        const rr = dh * 0.24 * (0.65 + 0.55 * fl);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const gg = ctx.createRadialGradient(mx, my, 0.5, mx, my, rr * 1.9);
+        gg.addColorStop(0, 'rgba(255,255,255,' + (0.95 * fl).toFixed(3) + ')');
+        gg.addColorStop(0.4, hexA(swCol, 0.75 * fl)); gg.addColorStop(1, hexA(swCol, 0));
+        ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(mx, my, rr * 1.9, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = hexA('#ffffff', 0.85 * fl); ctx.lineWidth = 1.3; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(mx + flip * rr * 2.3, my); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(mx + flip * rr * 0.7, my - rr * 1.5); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(mx + flip * rr * 0.7, my + rr * 1.5); ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+  return true;
+}
+function battleAnimParams(u) {
+  return {
+    atkP: u.atkAnim > 0 ? 1 - u.atkAnim / 0.24 : null,
+    flash: u.hitFlash > 0 ? Math.min(1, u.hitFlash / 0.15) : 0,
+    hurt: u.hurtT > 0 ? Math.min(1, u.hurtT / 0.16) : 0,
+    anim: u.state === 'move' ? 'move' : 'idle'
+  };
+}
+/* 아군: assets/standings/{id}.webp HD SD 스탠딩 + 전장 모션 (로드 전에는 도트 폴백) */
+function drawBattleAllyUnit(u) {
+  const c = CH_BY_ID[u.charId]; if (!c) return;
+  const asc = !!u.asc;
+  const aura = (asc && c.hidden) ? (c.hidden.aura || '#ffd76a') : null;
+  const ring = (c.ult && c.ult.col) || (c.art && c.art.c3) || '#ffd76a';
+  const ap = battleAnimParams(u);
+  const im = standingImg(u.charId);
+  const ok = standingReady(u.charId) && drawHDBattleSprite(im, {
+    x: u.x, y: u.y + 5, h: asc ? 50 : (u.summon ? 30 : 46),
+    flip: (u.dir || 1) < 0, t: u.t, seed: u.bob, anim: ap.anim, atkP: ap.atkP,
+    cast: u.castT > 0, flash: ap.flash, hurt: ap.hurt, ranged: !!u.ranged,
+    ring, aura, overKey: 'stand:' + u.charId, ringScale: 1
+  });
+  if (!ok) {
+    ART.drawFighter(ctx, c, {
+      x: u.x, y: u.y + 5, s: asc ? 0.96 : 0.88, facing: u.dir, t: u.t, anim: u.state === 'move' ? 'walk' : 'idle',
+      atk: ap.atkP, cast: u.castT > 0, hurt: ap.hurt, flash: ap.flash, asc, aura, ring, seed: u.bob, ringScale: 1
+    });
+  }
+}
+/* 적·보스·소환체·투기장 상대: enemies/{kind}.webp HD SD 스프라이트 (+ 크기/틴트 변형) */
+function drawBattleEnemyUnit(u) {
+  const key = u.key || 'slime';
+  const ap = battleAnimParams(u);
+  // 투기장 상대 영웅(charId / charId_asc)은 아군과 같은 HD 스탠딩으로
+  let asc = false, cid = key;
+  if (typeof key === 'string' && key.length > 4 && key.slice(-4) === '_asc') { asc = true; cid = key.slice(0, -4); }
+  if (CH_BY_ID[cid]) {
+    const cd = CH_BY_ID[cid];
+    const ring = (cd.ult && cd.ult.col) || (cd.art && cd.art.c3) || '#ff6a5a';
+    const ok = standingReady(cid) && drawHDBattleSprite(standingImg(cid), {
+      x: u.x, y: u.y + 5, h: asc ? 50 : 46, flip: (u.dir || -1) < 0, t: u.t, seed: u.bob,
+      anim: ap.anim, atkP: ap.atkP, cast: u.castT > 0, flash: ap.flash, hurt: ap.hurt,
+      ranged: !!u.ranged, ring, overKey: 'stand:' + cid, ringScale: 1
+    });
+    if (!ok) {
+      ART.drawEnemy(ctx, key, {
+        x: u.x, y: u.y + 5, s: 0.92, facing: u.dir || -1, t: u.t, anim: ap.anim === 'move' ? 'walk' : 'idle',
+        atk: ap.atkP, cast: u.castT > 0, hurt: ap.hurt, flash: ap.flash, ring, seed: u.bob, ringScale: 1
+      });
+    }
+    return;
+  }
+  const spec = u.goldGoblin ? ENEMY_ART_MAP.goldGoblin : (ENEMY_ART_MAP[key] || ENEMY_ART_MAP.goblin);
+  const base = enemyImg(spec.kind);
+  let src = base;
+  let overKey = 'en:' + spec.kind;
+  if (spec.tint) {
+    const tinted = hdTintCanvas(spec.kind, spec.tint);
+    if (tinted) src = tinted;
+    overKey += '|' + spec.tint;
+  }
+  const ring = u.isBoss ? (u.color || '#ff7a3a') : (u.goldGoblin ? '#ffd76a' : '#ff6a5a');
+  const ok = drawHDBattleSprite(src, {
+    x: u.x, y: u.y + 5, h: spec.h * (u.isBoss ? 1 : 0.96), flip: (u.dir || -1) < 0, t: u.t, seed: u.bob,
+    anim: ap.anim, atkP: ap.atkP, cast: u.castT > 0, flash: ap.flash, hurt: ap.hurt,
+    ranged: !!u.ranged, ring, overKey, ringScale: u.isBoss ? 1.7 : 1
+  });
+  if (!ok) {
+    ART.drawEnemy(ctx, key, {
+      x: u.x, y: u.y + 5, s: u.isBoss ? 1.1 : 0.92, facing: u.dir || -1, t: u.t, anim: ap.anim === 'move' ? 'walk' : 'idle',
+      atk: ap.atkP, cast: u.castT > 0, hurt: ap.hurt, flash: ap.flash, ring, seed: u.bob, ringScale: u.isBoss ? 1.7 : 1
+    });
+  }
+}
 /* 황금빛 NEW 강조 테두리: 반짝이는 글로우 + 회전 하이라이트 */
 function drawNewGlow(x, y, w, h, t) {
   const pu = 0.55 + 0.45 * Math.sin((t || G.t) * 6.4);
@@ -201,6 +510,12 @@ function drawCharIcon(charId, x, y, size, opt) {
   if (!c) return;
   const asc = !!SAVE.asc[charId];
   const bob = opt.bob ? Math.sin(G.t * 2.5 + (opt.seed || 0)) * 0.5 : 0;
+  // HD 스탠딩 일러스트가 로드돼 있으면 벤치·궁극기 스트립·소환 연출 모두 HD SD 캐릭터로 통일
+  if (standingReady(charId)) {
+    if (opt.silhouette) { drawStandingSilhouette(charId, x + size / 2, y + size / 2 + bob, size, size, { alpha: opt.alpha }); return; }
+    drawStanding(charId, x + size / 2, y + size / 2 + bob, size, size, { glow: (asc && c.hidden && c.hidden.aura) || opt.aura || null });
+    return;
+  }
   const s = size * 0.98 / 40;
   ART.drawFighter(ctx, c, {
     x: x + size / 2, y: y + size * 0.96 + bob, s, facing: 1, t: G.t + (opt.seed || 0), anim: 'idle',
@@ -381,25 +696,8 @@ function drawUnit(u) {
   const atkP = u.atkAnim > 0 ? 1 - u.atkAnim / 0.24 : null;
   const hurtP = u.hurtT > 0 ? Math.min(1, u.hurtT / 0.16) : 0;
   const cast = u.castT > 0;
-  if (u.side === 'ally') {
-    const c = CH_BY_ID[u.charId];
-    if (c) {
-      const asc = !!u.asc;
-      const aura = (asc && c.hidden) ? (c.hidden.aura || '#ffd76a') : null;
-      const ring = (c.ult && c.ult.col) || (c.art && c.art.c3) || '#ffd76a';
-      ART.drawFighter(ctx, c, {
-        x: u.x, y: u.y + 5, s: asc ? 0.96 : 0.88, facing: u.dir, t: u.t, anim,
-        atk: atkP, cast, hurt: hurtP, flash: flashing, asc, aura, ring, seed: u.bob, ringScale: 1
-      });
-    }
-  } else {
-    const key = u.key || 'slime';
-    const ering = u.isBoss ? (u.color || '#ff7a3a') : (u.goldGoblin ? '#ffd76a' : '#ff6a5a');
-    ART.drawEnemy(ctx, key, {
-      x: u.x, y: u.y + 5, s: u.isBoss ? 1.1 : 0.92, facing: u.dir || -1, t: u.t, anim,
-      atk: atkP, cast, hurt: hurtP, flash: flashing, ring: ering, seed: u.bob, ringScale: u.isBoss ? 1.7 : 1
-    });
-  }
+  if (u.side === 'ally' && u.charId && CH_BY_ID[u.charId]) drawBattleAllyUnit(u);
+  else drawBattleEnemyUnit(u);
   ctx.restore();
   // 상태 아이콘 (기절)
   if (u.stunT > 0 && !u.dead) {
@@ -407,14 +705,14 @@ function drawUnit(u) {
     for (let i = 0; i < 3; i++) {
       const a = G.t * 4 + i * 2.1;
       ctx.fillStyle = '#ffe27a';
-      ctx.fillRect(u.x + Math.cos(a) * 8 - 1, u.y - (u.isBoss ? 54 : 40) + Math.sin(a) * 1.5, 2, 2);
+      ctx.fillRect(u.x + Math.cos(a) * 8 - 1, u.y - (u.isBoss ? 66 : 42) + Math.sin(a) * 1.5, 2, 2);
     }
     ctx.globalAlpha = 1;
   }
   // HP 바 · 마나 바
-  const barW = u.isBoss ? 42 : (u.summon ? 12 : 15);
+  const barW = u.isBoss ? 46 : (u.summon ? 12 : 15);
   const barH = u.isBoss ? 3 : 2;
-  const by = u.y - (u.isBoss ? 52 : 35);
+  const by = u.y - (u.isBoss ? 62 : 42);
   ctx.fillStyle = 'rgba(0,0,0,0.72)';
   ctx.fillRect(u.x - barW / 2 - 0.6, by - 0.6, barW + 1.2, barH + 1.2);
   const ratio = clamp(u.hp / u.maxHp, 0, 1);
@@ -1260,10 +1558,11 @@ function drawUltStrip() {
     // 게이지
     ctx.fillStyle = ready ? (c.ult && c.ult.col || '#ffd76a') : '#4f9dff';
     ctx.fillRect(x + 0.6, y + h - 3.4, (cw - 3) * k, 2);
-    // 아이콘(정면 도트 축소)
+    // 아이콘(상반신/얼굴 크롭 HD SD 일러스트) — 머리가 잘리지 않고 누구인지 보이는 30종 통일 칩
     ctx.save();
     ctx.beginPath(); ctx.rect(x, y + 1, cw - 1.5, h - 2); ctx.clip();
-    ART.drawFighter(ctx, c, { x: x + (cw - 1.5) / 2, y: y + h - 0.2, s: 0.34, facing: 1, t: 0.4 + i, anim: 'idle', front: true, noShadow: true });
+    if (standingReady(u.charId)) drawStandingHead(u.charId, x + 1, y + 0.5, cw - 3.5, h - 3.4, {});
+    else ART.drawFighter(ctx, c, { x: x + (cw - 1.5) / 2, y: y + h - 0.2, s: 0.34, facing: 1, t: 0.4 + i, anim: 'idle', front: true, noShadow: true });
     ctx.restore();
     if (ready) {
       ctx.strokeStyle = hexA(c.ult && c.ult.col || '#ffd76a', 0.55 + pulse * 0.45);
@@ -1530,11 +1829,11 @@ function drawRoster() {
       ctx.strokeRect(cx + 0.5, cy + 0.5, cw - 2, chh - 2);
     }
     if (!seen) {
-      const sz = Math.min(chh - 11, cw - 10);
-      ctx.globalAlpha = 0.5;
+      const sz = Math.min(chh - 9, cw - 6);
+      ctx.globalAlpha = 0.9;
       drawCharIcon(c.id, cx + cw / 2 - sz / 2, cy + 1, sz, { silhouette: true });
       ctx.globalAlpha = 1;
-      txtC('???', cx + cw / 2, cy + chh - 9, 5.5, '#4f4768');
+      txtC('???', cx + cw / 2, cy + chh - 9, 5.5, '#6a6088');
     } else {
       // 보유/발견 캐릭터는 HD 스탠딩 일러스트 썸네일
       drawStanding(c.id, cx + cw / 2, cy + 1.5 + (chh - 4) / 2, cw - 4, chh - 4, { glow: owned ? GRADES[g].col : null, alpha: owned ? 1 : 0.55 });
@@ -2272,38 +2571,7 @@ function drawBanner() {
 }
 
 /* ═════════ 궁극기 배너 · 스테이지 클리어 보상 · 전술 선택 카드 ═════════ */
-/* ═════════ 궁극기 HD 컷인: 풀-해상도 DOM 오버레이 ═════════ */
-function ultLayerEl() {
-  try { return (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('ult-layer') : null; } catch (e) { return null; }
-}
-function ultOverlayShow(b) {
-  const layer = ultLayerEl(); if (!layer || !b) return;
-  try {
-    const role = b.role || 'warrior';
-    const side = (CUTIN_ROLE[role] || CUTIN_ROLE.warrior).side;
-    layer.innerHTML = '';
-    const wrap = document.createElement('div');
-    wrap.className = 'ult-cutin role-' + role + ' side-' + side;
-    if (wrap.style && wrap.style.setProperty) {
-      wrap.style.setProperty('--col', b.col || '#ffd76a');
-      wrap.style.setProperty('--dur', ((b.dur || 1.35) * 0.94).toFixed(2) + 's');
-    }
-    const bg = document.createElement('div'); bg.className = 'ult-bgfx'; wrap.appendChild(bg);
-    const spd = document.createElement('div'); spd.className = 'ult-speed'; wrap.appendChild(spd);
-    const img = document.createElement('img'); img.className = 'ult-art'; img.src = 'assets/cutins/' + b.charId + '.webp'; img.alt = ''; wrap.appendChild(img);
-    const title = document.createElement('div'); title.className = 'ult-title';
-    const ch = document.createElement('span'); ch.className = 'ult-char'; ch.textContent = '『' + (b.charName || '') + '』 궁극기';
-    const sk = document.createElement('span'); sk.className = 'ult-skill'; sk.textContent = (b.skill || '') + '!';
-    title.appendChild(ch); title.appendChild(sk); wrap.appendChild(title);
-    layer.appendChild(wrap);
-    if (layer.classList) layer.classList.add('on');
-  } catch (e) { }
-}
-function ultOverlayHide() {
-  const layer = ultLayerEl(); if (!layer) return;
-  try { layer.innerHTML = ''; if (layer.classList) layer.classList.remove('on'); } catch (e) { }
-}
-/* 캔버스 쪽 궁극기 연출: 저해상도 캔버스에는 컷인 이미지를 그리지 않고 가벼운 컬러 플래시만 담당 */
+/* 궁극기는 화면을 가리는 컷인 팝업 없이 전장 자체의 스킬 이펙트로만 연출한다 (컷인 오버레이 제거) */
 function drawUltBanner() {
   const b = G.ultBanner; if (!b) return;
   const W = V.w, H = V.h;
@@ -2992,13 +3260,7 @@ function update(dt) {
       if (G.ultBanner) G.ultBanner.t = 0;
     }
   }
-  // 궁극기 HD 컷인 DOM 오버레이 동기화 (새 배너가 뜰 때마다 슬라이드 인)
-  if (G.ultBanner !== UI.lastUltBanner) {
-    UI.lastUltBanner = G.ultBanner || null;
-    if (G.ultBanner) { ultOverlayShow(G.ultBanner); UI.ultHideT = (G.ultBanner.dur || 1.35) + 0.05; }
-    else { ultOverlayHide(); UI.ultHideT = 0; }
-  }
-  if (UI.ultHideT > 0) { UI.ultHideT -= dt; if (UI.ultHideT <= 0 && !G.ultBanner) ultOverlayHide(); }
+  // 궁극기 연출: 화면을 가리는 컷인 팝업 제거 — 전장의 스킬 이펙트만 시원하게 터진다
   updateRewards(dt);
   // 드롭 연출
   for (const d of G.drops) { d.t += dt; if (d.t > 0.85) d.done = true; }
@@ -3017,7 +3279,8 @@ function update(dt) {
 function draw() {
   IN.hot = [];
   const W = V.w, H = V.h;
-  ctx.imageSmoothingEnabled = false;
+  ctx.imageSmoothingEnabled = true;                      // 고해상도 DPR 스케일링 — 선명한 HD 렌더링
+  ctx.imageSmoothingQuality = 'high';
   ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = '#08060e';
   ctx.fillRect(0, 0, W, H);

@@ -171,17 +171,18 @@ print("replay:", ev(r"""JSON.stringify((()=>{
   return { before, afterReplay: st1, afterPush: G.stage, best: SAVE.best, errs: __errors.length };
 })())"""))
 
-print("ult overlay:", ev(r"""JSON.stringify((()=>{
+print("ult (no cutin):", ev(r"""JSON.stringify((()=>{
   G.mode = 'stage'; startBattle('stage'); __step(5);
   const u = G.battle.units.find(x => x.side === 'ally' && x.charId);
   u.mana = 100;
   castUlt(G.battle, u);
   __step(2);
   const ov = G.ultBanner;
-  const layer = document.getElementById('ult-layer');
-  const html = layer ? String(layer.innerHTML).slice(0, 80) : '';
+  const fxKinds = (G.battle.fx || []).map(f => f.kind);
+  const overlayGone = (typeof ultOverlayShow === 'undefined') && (typeof ultLayerEl === 'undefined');
+  const okFire = fireUlt(u.charId + 'x') === false;
   __step(120);
-  return { banner: ov ? ov.skill : null, hasLayer: !!layer, on: layer && layer.classList ? layer.classList.contains('on') : null, found: ov ? CHARS.some(c=>c.id===ov.charId) : false, errs: __errors.length };
+  return { banner: ov ? ov.skill : null, fx: fxKinds.slice(0, 8), ultAura: fxKinds.includes('ultAura'), overlayGone, okFire, errs: __errors.length };
 })())"""))
 
 print("ERRORS:", ev("JSON.stringify(__errors.slice(0, 5))"))

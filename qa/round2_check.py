@@ -146,7 +146,7 @@ async def main():
         await pg.evaluate("() => { G.speed = 1; G.autoUlt = false; SAVE.autoUlt = false; startBattle('stage'); }")
         await pg.wait_for_timeout(2200)
         await pg.screenshot(path=OUT + PREFIX + "battle.png")
-        # 궁극기 발동 → DOM 오버레이 캡처
+        # 3) 궁극기 발동 → 컷인 팝업 없이 전장 이펙트만 (r3 개편)
         await pg.evaluate("""() => {
             const u = G.battle.units.find(x => x.side === 'ally' && x.charId === 'wanderer') || G.battle.units.find(x => x.side === 'ally' && x.charId);
             if (u) { u.mana = 100; fireUlt(u.charId); }
@@ -154,16 +154,12 @@ async def main():
         await pg.wait_for_timeout(260)
         ov = await pg.evaluate("""() => {
             const layer = document.getElementById('ult-layer');
-            const img = layer && layer.querySelector('img.ult-art');
-            const r = img ? img.getBoundingClientRect() : null;
-            return { on: layer ? layer.classList.contains('on') : false, src: img ? img.getAttribute('src') : null, nw: img ? img.naturalWidth : 0,
-                     w: r ? Math.round(r.width) : 0, h: r ? Math.round(r.height) : 0,
-                     canvasCss: (() => { const c = document.getElementById('game'); return Math.round(c.getBoundingClientRect().width); })() };
+            const kinds = G.battle ? (G.battle.fx || []).map(f => f.kind) : [];
+            return { layerGone: !layer, ultAura: kinds.includes('ultAura'), banner: G.ultBanner ? G.ultBanner.skill : null };
         }""")
-        report["ult_overlay"] = ov
-        await pg.screenshot(path=OUT + PREFIX + "ult-cutin.png")
+        report["ult_field"] = ov
+        await pg.screenshot(path=OUT + PREFIX + "ult-field.png")
         await pg.wait_for_timeout(1200)
-        report["ult_layer_after"] = await pg.evaluate("() => document.getElementById('ult-layer').classList.contains('on')")
 
         # 2번째 궁극기(마법사) 캡처
         await pg.evaluate("""() => {
@@ -171,7 +167,7 @@ async def main():
             if (u && !u.dead) { u.mana = 100; castUlt(G.battle, u); }
         }""")
         await pg.wait_for_timeout(230)
-        await pg.screenshot(path=OUT + PREFIX + "ult-cutin2.png")
+        await pg.screenshot(path=OUT + PREFIX + "ult-field2.png")
         await pg.wait_for_timeout(1300)
 
         # ── 7) 패배 배너가 소환 오버레이 위로 겹치지 않는지 (레이어 규칙) ──
