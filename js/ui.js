@@ -94,31 +94,52 @@ function drawFieldBg() {
   const f = LAYOUT.field;
   ctx.fillStyle = '#0b0912';
   ctx.fillRect(f.x, f.y, f.w, f.h);
-  // 바닥 타일
+  // 바닥 타일 (HD-2D 도트 톤)
   const tile = 16;
   for (let y = f.y; y < f.y + f.h; y += tile) {
     for (let x = f.x; x < f.x + f.w; x += tile) {
       const h = hash2(x, y, 7);
       const v = Math.floor(h * 4);
-      ctx.globalAlpha = 0.42;
+      ctx.globalAlpha = 0.56;
       ctx.drawImage(TILE_SET.floors[v], x, y);
       ctx.globalAlpha = 1;
     }
   }
+  // 중앙 통로: 도트 디더 밴드 + 점선 중앙선
+  const cx = Math.round(f.x + f.w / 2);
+  for (let y = f.y + 3; y < f.y + f.h; y += 2) {
+    for (let x = cx - 12; x < cx + 12; x += 2) {
+      if (((x + y) >> 1) % 2 === 0) continue;
+      ctx.fillStyle = 'rgba(255,236,196,' + (0.022 + (12 - Math.abs(x - cx)) * 0.0022) + ')';
+      ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  ctx.fillStyle = 'rgba(255,232,180,0.20)';
+  for (let y = f.y + 6; y < f.y + f.h - 4; y += 6) ctx.fillRect(cx, y, 1, 2);
   // 아군/적군 진영 틴트
   const g1 = ctx.createLinearGradient(f.x, 0, f.x + f.w * 0.5, 0);
-  g1.addColorStop(0, 'rgba(60,110,190,0.16)');
+  g1.addColorStop(0, 'rgba(60,110,190,0.18)');
   g1.addColorStop(1, 'rgba(60,110,190,0)');
   ctx.fillStyle = g1; ctx.fillRect(f.x, f.y, f.w * 0.5, f.h);
   const g2 = ctx.createLinearGradient(f.x + f.w, 0, f.x + f.w * 0.5, 0);
-  g2.addColorStop(0, 'rgba(190,60,60,0.16)');
+  g2.addColorStop(0, 'rgba(190,60,60,0.18)');
   g2.addColorStop(1, 'rgba(190,60,60,0)');
   ctx.fillStyle = g2; ctx.fillRect(f.x + f.w * 0.5, f.y, f.w * 0.5, f.h);
-  // 중앙선
-  ctx.fillStyle = 'rgba(255,255,255,0.05)';
-  ctx.fillRect(f.x + f.w / 2, f.y, 1, f.h);
+  // 전장 외곽 비네트 (도트 캐릭터가 뜨도록)
+  const vt = ctx.createLinearGradient(0, f.y, 0, f.y + 18);
+  vt.addColorStop(0, 'rgba(4,3,10,0.55)'); vt.addColorStop(1, 'rgba(4,3,10,0)');
+  ctx.fillStyle = vt; ctx.fillRect(f.x, f.y, f.w, 18);
+  const vb = ctx.createLinearGradient(0, f.y + f.h - 20, 0, f.y + f.h);
+  vb.addColorStop(0, 'rgba(4,3,10,0)'); vb.addColorStop(1, 'rgba(4,3,10,0.52)');
+  ctx.fillStyle = vb; ctx.fillRect(f.x, f.y + f.h - 20, f.w, 20);
+  const vl = ctx.createLinearGradient(f.x, 0, f.x + 14, 0);
+  vl.addColorStop(0, 'rgba(4,3,10,0.45)'); vl.addColorStop(1, 'rgba(4,3,10,0)');
+  ctx.fillStyle = vl; ctx.fillRect(f.x, f.y, 14, f.h);
+  const vr = ctx.createLinearGradient(f.x + f.w, 0, f.x + f.w - 14, 0);
+  vr.addColorStop(0, 'rgba(4,3,10,0.45)'); vr.addColorStop(1, 'rgba(4,3,10,0)');
+  ctx.fillStyle = vr; ctx.fillRect(f.x + f.w - 14, f.y, 14, f.h);
   // 상단 테두리
-  ctx.fillStyle = 'rgba(0,0,0,0.5)';
+  ctx.fillStyle = 'rgba(0,0,0,0.55)';
   ctx.fillRect(f.x, f.y, f.w, 2);
   // 진영 깃발
   const by = f.y + 2;
@@ -127,23 +148,29 @@ function drawFieldBg() {
   ctx.drawImage(tintSprite(SPR.banner, '#3a6aa0', 1), f.x + 4, by, 12, 16);
   ctx.globalAlpha = 1;
   ctx.drawImage(tintSprite(SPR.banner, '#c03a3a', 1), f.x + f.w - 16, by, 12, 16);
-  // 양쪽 화로 (필드 안쪽 벽)
+  // 양쪽 화로 (필드 안쪽 벽): 도트 불꽃 + 일렁이는 횃불 빛
   for (let i = 0; i < 2; i++) {
     const bx2 = i ? f.x + f.w - 14 : f.x + 6;
     const by2 = f.y + f.h - 26;
+    const fl = 0.5 + 0.5 * Math.sin(G.t * 7.9 + i * 2.1) * Math.sin(G.t * 3.3 + i * 1.3);
+    const r = 24 + fl * 4;
+    const gg = ctx.createRadialGradient(bx2 + 5, by2 + 4, 1, bx2 + 5, by2 + 4, r);
+    gg.addColorStop(0, 'rgba(255,180,80,' + (0.22 + fl * 0.07).toFixed(3) + ')');
+    gg.addColorStop(0.55, 'rgba(255,140,60,0.08)');
+    gg.addColorStop(1, 'rgba(255,140,60,0)');
+    ctx.fillStyle = gg; ctx.fillRect(bx2 + 5 - r, by2 + 4 - r, r * 2, r * 2);
     ctx.drawImage(SPR.torch, bx2, by2 + 6, 10, 10);
     const fr = SPR.flameTorch[Math.floor((G.t * 9 + i * 2) % 3)];
     ctx.drawImage(fr, bx2 + 2, by2, 7, 9);
-    const gg = ctx.createRadialGradient(bx2 + 5, by2 + 4, 1, bx2 + 5, by2 + 4, 26);
-    gg.addColorStop(0, 'rgba(255,180,80,0.20)');
-    gg.addColorStop(1, 'rgba(255,180,80,0)');
-    ctx.fillStyle = gg; ctx.fillRect(bx2 - 21, by2 - 18, 52, 52);
+    // 화로 주변 불티(도트)
+    for (let k = 0; k < 5; k++) {
+      const a = G.t * 1.6 + k * 1.15 + i;
+      const sx = Math.round(bx2 + 5 + Math.cos(a) * (7 + (k % 3) * 3));
+      const sy = Math.round(by2 + 3 + Math.sin(a * 1.3) * 5 - ((G.t * 6 + k * 3) % 7));
+      ctx.fillStyle = 'rgba(255,204,120,' + (0.30 + 0.25 * Math.sin(a * 2.7)).toFixed(2) + ')';
+      ctx.fillRect(sx, sy, 1, 1);
+    }
   }
-  // 중앙 표식
-  ctx.globalAlpha = 0.10;
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(f.x + f.w / 2 - 0.5, f.y + 6, 1, f.h - 12);
-  ctx.globalAlpha = 1;
 }
 function drawUnit(u) {
   if (u.dead && u.deadT > 0.7) return;

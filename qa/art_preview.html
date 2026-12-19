@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>ART preview</title>
+<style>
+  html,body{margin:0;background:#0b0912;color:#ddd;}
+  canvas{display:block;image-rendering:pixelated;}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="../js/audio.js"></script>
+<script src="../js/sprites.js"></script>
+<script src="../js/art.js"></script>
+<script src="../js/data.js"></script>
+<script>
+const q = new URLSearchParams(location.search);
+const mode = q.get('mode') || 'chars';
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+function render() {
+  if (mode === 'chars') {
+    const cols = 6, cw = 232, ch = 232, k = 5;
+    const rows = Math.ceil(CHARS.length / cols);
+    cv.width = cols * cw; cv.height = rows * ch;
+    ctx.fillStyle = '#141020'; ctx.fillRect(0, 0, cv.width, cv.height);
+    CHARS.forEach((def, i) => {
+      const cx = (i % cols) * cw, cy = Math.floor(i / cols) * ch;
+      ctx.fillStyle = (i % 2) ? '#171326' : '#141020';
+      ctx.fillRect(cx, cy, cw, ch);
+      ctx.strokeStyle = '#2a2440'; ctx.strokeRect(cx + 0.5, cy + 0.5, cw - 1, ch - 1);
+      ctx.fillStyle = '#8a80a8'; ctx.font = '12px sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText(def.id + ' (' + (def.art.build || '') + ')', cx + 6, cy + 14);
+      ART.drawFighter(ctx, def, { x: cx + cw / 2 - 6, y: cy + ch - 14, s: k, facing: 1, t: 0.4 + i * 0.3, anim: 'idle' });
+    });
+  } else if (mode === 'frames') {
+    // 선택된 캐릭터의 프레임 전개
+    const ids = (q.get('ids') || 'wanderer,guardian,moonElf,saintess,steamGunner,smith').split(',');
+    const frames = ['idle0', 'idle1', 'walk0', 'walk1', 'walk2', 'walk3', 'atkw', 'atk', 'atkr', 'aim', 'recoil', 'cast0', 'cast1'];
+    const cw = 200, ch = 190, k = 4;
+    cv.width = frames.length * cw; cv.height = ids.length * ch;
+    ctx.fillStyle = '#141020'; ctx.fillRect(0, 0, cv.width, cv.height);
+    ids.forEach((id, r) => {
+      const def = CH_BY_ID[id] || { id, weapon: 'sword', art: {} };
+      frames.forEach((fr, c) => {
+        const cx = c * cw, cy = r * ch;
+        ctx.fillStyle = ((r + c) % 2) ? '#171326' : '#141020'; ctx.fillRect(cx, cy, cw, ch);
+        // frame 강제: opt anim/atk/cast 로 매핑
+        const opt = { x: cx + cw / 2 - 10, y: cy + ch - 12, s: k, facing: 1, t: 0.01, anim: 'idle' };
+        if (fr === 'walk0') { opt.anim = 'walk'; opt.t = 0.01; }
+        else if (fr === 'walk1') { opt.anim = 'walk'; opt.t = 0.12; }
+        else if (fr === 'walk2') { opt.anim = 'walk'; opt.t = 0.24; }
+        else if (fr === 'walk3') { opt.anim = 'walk'; opt.t = 0.35; }
+        else if (fr === 'atkw') opt.atk = 0.15;
+        else if (fr === 'atk') opt.atk = 0.5;
+        else if (fr === 'atkr') opt.atk = 0.85;
+        else if (fr === 'aim') opt.atk = 0.2;
+        else if (fr === 'recoil') opt.atk = 0.7;
+        else if (fr === 'cast0') { opt.cast = true; opt.t = 0.01; }
+        else if (fr === 'cast1') { opt.cast = true; opt.t = 0.15; }
+        else if (fr === 'idle1') opt.t = 0.6;
+        ART.drawFighter(ctx, def, opt);
+        ctx.fillStyle = '#7a7098'; ctx.font = '11px sans-serif'; ctx.textAlign = 'left';
+        ctx.fillText(id + ' · ' + fr, cx + 4, cy + 12);
+      });
+    });
+  } else if (mode === 'enemies') {
+    const list = [['slime', {}], ['kingSlime', {}], ['goblin', {}], ['skeleton', {}], ['imp', {}], ['wolf', {}], ['bat', {}], ['skelCap', {}], ['lavaLord', {}], ['stoneGolemF', {}]];
+    const frames = ['idle0', 'walk0', 'atkw', 'atk', 'cast0'];
+    const cw = 200, ch = 190, k = 4;
+    cv.width = frames.length * cw; cv.height = list.length * ch;
+    ctx.fillStyle = '#141020'; ctx.fillRect(0, 0, cv.width, cv.height);
+    list.forEach(([key], r) => {
+      const def = ART.EDEF[key] || null;
+      frames.forEach((fr, c) => {
+        const cx = c * cw, cy = r * ch;
+        ctx.fillStyle = ((r + c) % 2) ? '#171326' : '#141020'; ctx.fillRect(cx, cy, cw, ch);
+        const opt = { x: cx + cw / 2 - 6, y: cy + ch - 12, s: k, facing: 1, t: 0.01, anim: 'idle' };
+        if (fr === 'walk0') { opt.anim = 'walk'; }
+        else if (fr === 'atkw') opt.atk = 0.15;
+        else if (fr === 'atk') opt.atk = 0.5;
+        else if (fr === 'cast0') { opt.cast = true; opt.t = 0.01; }
+        if (def && def.art) ART.drawFighter(ctx, Object.assign({ id: key === 'stoneGolemF' ? 'stoneGolem' : key }, def), opt);
+        else ART.drawEnemy(ctx, key, opt);
+        ctx.fillStyle = '#7a7098'; ctx.font = '11px sans-serif'; ctx.textAlign = 'left';
+        ctx.fillText(key + ' · ' + fr, cx + 4, cy + 12);
+      });
+    });
+  } else if (mode === 'battle') {
+    // 작은 전장 미리보기: 360x240 가상 해상도 × scale
+    const S = 4; cv.width = 360 * S; cv.height = 240 * S;
+    ctx.setTransform(S, 0, 0, S, 0, 0); ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = '#0b0912'; ctx.fillRect(0, 0, 360, 240);
+    const allies = ['wanderer', 'guardian', 'moonElf', 'saintess', 'smith', 'pyromancer', 'dragonKnight', 'clockwork'];
+    const foes = ['goblin', 'skeleton', 'imp', 'wolf', 'slime', 'bat', 'goblin', 'skeleton'];
+    allies.forEach((id, i) => {
+      const col = i < 4 ? 0 : 1, row = i % 4;
+      ART.drawFighter(ctx, CH_BY_ID[id], { x: 360 * (col ? 0.2 : 0.34), y: 40 + 150 * [0.26, 0.44, 0.62, 0.82][row] + 5, s: 1, facing: 1, t: 0.4 + i, anim: i % 2 ? 'walk' : 'idle', atk: i === 0 ? 0.5 : null, cast: i === 3 });
+    });
+    foes.forEach((key, i) => {
+      const col = i < 4 ? 0 : 1, row = i % 4;
+      ART.drawEnemy(ctx, key, { x: 360 * (col ? 0.8 : 0.66), y: 40 + 150 * [0.26, 0.44, 0.62, 0.82][row] + 5, s: 1, facing: -1, t: 0.4 + i, anim: 'idle', atk: i === 1 ? 0.5 : null });
+    });
+  }
+}
+render();
+window.__done = true;
+</script>
+</body>
+</html>
