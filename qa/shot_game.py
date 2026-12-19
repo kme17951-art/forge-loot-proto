@@ -1,8 +1,10 @@
 import asyncio, sys
 from playwright.async_api import async_playwright
 
-GAME = "file:///workspace/work/forge-loot-proto/index.html"
-CHARS = "file:///workspace/work/forge-loot-proto/characters.html"
+import os
+BASE = os.environ.get("BASE_URL", "file:///workspace/work/forge-loot-proto/")
+GAME = BASE + "index.html"
+CHARS = BASE + "characters.html"
 
 async def main():
     out = sys.argv[1] if len(sys.argv) > 1 else "/workspace/downloads/forge-loot-hd2d-battle.png"
