@@ -1000,11 +1000,21 @@ function onUIClick(b) {
     case 'dash': IN.btn.dashT = 0.14; IN.holdDash = true; break;
   }
 }
+function giveStarterWeapon() {
+  if (SAVE.inv.length) return;
+  const it = makeItem(0, { type: 'sword' });
+  it.name = '낡은 한손검';
+  it.atk = 0;
+  SAVE.inv.push(it);
+  SAVE.equipped = it.uid;
+  writeSave();
+}
 function selectChar(id) {
   SAVE.char = id;
   writeSave();
   const c = CHAR_DEFS.find(x => x.id === id);
   if (G.state === 'select') {
+    giveStarterWeapon();
     buildFloor(1);
     G.runStats = { kills: 0, gold: 0, damage: 0, chests: 0 };
     G.fusions = 0;

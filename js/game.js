@@ -353,7 +353,7 @@ function buildFloor(floor) {
   G.player.y = al.h / 2 + 40;
   G.cam.x = G.player.x - V.w / 2;
   G.cam.y = G.player.y - V.h / 2;
-  spawnWave(4 + floor);
+  spawnWave(3 + floor);
 }
 function spawnWave(n) {
   const mix = enemyMix(G.floor);

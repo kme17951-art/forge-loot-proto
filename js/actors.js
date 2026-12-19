@@ -57,7 +57,7 @@ function playerAtkValue() {
   const st = playerStats();
   const it = SAVE.equipped ? SAVE.inv.find(i => i.uid === SAVE.equipped) : null;
   const w = weaponOf(it);
-  let base = 9 + st.atkBonus + (it ? itemPower(it) * 1.7 : 0) + w.atk * 0.7;
+  let base = 9 + st.atkBonus + (it ? itemPower(it) * 1.2 : 0) + w.atk * 0.6;
   if (st.atkMul) base *= st.atkMul;
   return Math.round(base);
 }
@@ -333,9 +333,25 @@ function updateEnemies(dt) {
     e.flash = Math.max(0, e.flash - dt);
     e.hurtT = Math.max(0, e.hurtT - dt);
     e.atkCd = Math.max(0, e.atkCd - dt);
+    e.touchCd = Math.max(0, (e.touchCd || 0) - dt);
+    if (e.aggro == null) e.aggro = false;
     const dx = P.x - e.x, dy = P.y - e.y, d = Math.hypot(dx, dy) || 1;
     let spd = e.speed;
     if (e.hurtT > 0) spd *= 0.15;
+    // 어그로: 일정 거리 안에 들어와야 추격, 그 전엔 배회
+    if (!e.aggro && d < 170) { e.aggro = true; e.wind = Math.max(e.wind, 0.25); }
+    if (e.aggro && d > 320) e.aggro = false;
+    if (!e.aggro) {
+      e.t2 = (e.t2 || 0) + dt;
+      if (!e.wander || e.t2 > 2.2) { e.t2 = 0; e.wander = { x: rand(-1, 1), y: rand(-1, 1) }; }
+      e.vx = e.wander.x * spd * 0.25; e.vy = e.wander.y * spd * 0.25;
+      e.x += (e.vx + e.kx) * dt; e.y += (e.vy + e.ky) * dt;
+      e.kx *= 0.85; e.ky *= 0.85;
+      e.x = clamp(e.x, 24 + e.r, G.arena.w - 24 - e.r);
+      e.y = clamp(e.y, 26 + e.r, G.arena.h - 18 - e.r);
+      if (e.hp <= 0 && !e.dead) { e.dead = true; onEnemyDeath(e); }
+      continue;
+    }
 
     if (e.type === 'slime') {
       e.hopT -= dt;
@@ -374,8 +390,11 @@ function updateEnemies(dt) {
     e.x = clamp(e.x, 24 + e.r, G.arena.w - 24 - e.r);
     e.y = clamp(e.y, 26 + e.r, G.arena.h - 18 - e.r);
     // 접촉 데미지
-    if (d < e.r + P.r + 3 && e.atkCd < 0.7) {
-      if (damagePlayer(e.dmg, e.x, e.y)) e.atkCd = 1.0;
+    if (d < e.r + P.r + 2 && e.touchCd <= 0) {
+      if (damagePlayer(e.dmg, e.x, e.y)) {
+        e.touchCd = 1.05;
+        e.kx = -dx / d * 90; e.ky = -dy / d * 90;
+      }
     }
     // 죽음
     if (e.hp <= 0 && !e.dead) {
