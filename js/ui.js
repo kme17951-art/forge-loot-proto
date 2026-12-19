@@ -688,60 +688,66 @@ function wrapText(s, x, y, maxW, size, col, lineH) {
 /* ═════════════ 화면: 타이틀 ═════════════ */
 function drawTitle() {
   const W = V.w, H = V.h;
-  // 배경: 던전 느낌
   ctx.fillStyle = '#0b0912'; ctx.fillRect(0, 0, W, H);
   const ts = tileSets[0];
   for (let y = 0; y < H; y += 16) for (let x = 0; x < W; x += 16) {
-    ctx.globalAlpha = 0.28;
+    ctx.globalAlpha = 0.30;
     ctx.drawImage(ts.floors[Math.floor(hash2(x, y, 3) * 4)], x, y);
     ctx.globalAlpha = 1;
   }
-  const g = ctx.createRadialGradient(W / 2, H * 0.35, 10, W / 2, H * 0.35, Math.max(W, H) * 0.7);
-  g.addColorStop(0, 'rgba(90,50,120,0.35)');
+  // 던전 벽 느낌 (상단)
+  ctx.globalAlpha = 0.5;
+  for (let x = 0; x < W; x += 16) ctx.drawImage(ts.walls[Math.floor(hash2(x, 1, 5) * 2)], x, -6);
+  ctx.globalAlpha = 1;
+  const g = ctx.createRadialGradient(W / 2, H * 0.32, 10, W / 2, H * 0.32, Math.max(W, H) * 0.72);
+  g.addColorStop(0, 'rgba(96,56,130,0.38)');
   g.addColorStop(1, 'rgba(6,4,12,0.95)');
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
 
-  // 로고
-  const cx = W / 2, ly = H * 0.18;
-  const bob = Math.sin(G.time * 1.6) * 2;
-  // 횃불 두 개
-  [cx - 78, cx + 70].forEach((x, i) => {
-    ctx.drawImage(SPR.torch, x, ly + 30);
+  const cx = W / 2;
+  const compact = H < 250;
+  const ls = compact ? 4 : 5;
+  const top = compact ? 6 : Math.max(8, Math.round(H * 0.05));
+  const lineH = 5 * ls;
+  // 횃불
+  [cx - (compact ? 74 : 86), cx + (compact ? 66 : 78)].forEach((x, i) => {
+    ctx.drawImage(SPR.torch, x, top + lineH * 2 - 4);
     const fr = SPR.flameTorch[Math.floor((G.time * 9 + i) % 3)];
-    ctx.drawImage(fr, x + 4, ly + 14);
+    ctx.drawImage(fr, x + 4, top + lineH * 2 - 20);
   });
-  drawBmp(ctx, 'FORGE', cx, ly, 5, '#ffd76a', '#2a1a08');
-  drawBmp(ctx, 'LOOT', cx, ly + 30, 5, '#ff8a3d', '#2a1a08');
-  txtC('전 설 대 장 장 이', cx, ly + 62, 11, '#fff0c8');
-  txtC('도트 액션 파밍 · 합성 · 보스 토벌', cx, ly + 78, 6.5, '#b8a8d8', '600');
+  drawBmp(ctx, 'FORGE', cx, top + Math.sin(G.time * 1.6) * 1.2, ls, '#ffd76a', '#2a1a08');
+  drawBmp(ctx, 'LOOT', cx, top + lineH + 4, ls, '#ff8a3d', '#2a1a08');
+  const y1 = top + lineH * 2 + 10;
+  txtC('전 설 대 장 장 이', cx, y1, compact ? 9 : 11, '#fff0c8');
+  txtC('도트 액션 파밍 · 합성 · 보스 토벌', cx, y1 + (compact ? 12 : 15), compact ? 5.5 : 6.5, '#b8a8d8', '600');
 
-  // 미리보기 캐릭터들
-  const charsA = CHAR_DEFS;
-  const spacing = Math.min(46, W / 5);
-  charsA.forEach((c, i) => {
+  // 캐릭터 미리보기
+  const chY = y1 + (compact ? 24 : 28);
+  const spacing = Math.min(compact ? 40 : 48, W / 5);
+  CHAR_DEFS.forEach((c, i) => {
     const x = cx + (i - 1.5) * spacing;
     const spr = CHAR_SPR[c.id];
     const bob2 = Math.sin(G.time * 2.2 + i * 1.3) * 2;
-    const sc = W < 300 ? 2 : 2;
-    ctx.globalAlpha = 0.95;
-    ctx.drawImage(spr.down[0], Math.round(x - 8 * sc), Math.round(ly + 92 + bob2), 16 * sc, 16 * sc);
-    ctx.globalAlpha = 1;
+    const sc = 2;
+    if (spr.out) ctx.drawImage(spr.out.down[0], Math.round(x - 8 * sc), Math.round(chY + bob2), 16 * sc + 2, 16 * sc + 2);
+    else ctx.drawImage(spr.down[0], Math.round(x - 8 * sc), Math.round(chY + bob2), 16 * sc, 16 * sc);
     ctx.save();
-    ctx.translate(x + 5, ly + 92 + bob2 + 8 * sc);
-    ctx.rotate(-0.6 + Math.sin(G.time + i) * 0.12);
-    ctx.drawImage(getWeaponSprite(['hammer', 'sword', 'great', 'dagger'][i], 2, false), -8, -12, 16, 16);
+    ctx.translate(x + 9, chY + bob2 + 22);
+    ctx.rotate(-0.5 + Math.sin(G.time + i) * 0.1);
+    ctx.drawImage(getWeaponSpriteO(['hammer', 'sword', 'great', 'dagger'][i], 2, false), -9, -9, 18, 18);
     ctx.restore();
   });
 
-  const by = H * 0.62;
-  btnUI('start', cx - 62, by, 124, 22, '모험 시작', { size: 9, bg: '#3a2410', border: '#ffc63f', col: '#ffe9a0' });
-  txtC('최고 기록: ' + Math.max(1, SAVE.best) + '층' + (SAVE.abyss ? '  ·  무한 심연 해금' : ''), cx, by + 28, 6, '#a89cc8', '600');
-  txtC(SAVE.bossKills ? '보스 격파 ' + SAVE.bossKills + '회' : '3층의 용암 군주를 쓰러뜨려라', cx, by + 38, 5.5, '#8a80a8', '600');
-  // 하단 조작 안내
-  txtC('WASD 이동 · SPACE 공격 · SHIFT 대시', cx, H - 22, 5.5, '#7a7098', '600');
-  btnUI('sound', W - 24, H - 20, 18, 14, SFX.muted ? 'OFF' : 'ON', { size: 5 });
+  const by = chY + 16 * 2 + (compact ? 8 : 10);
+  const bw = Math.min(150, W - 40), bh = compact ? 20 : 24;
+  btnUI('start', cx - bw / 2, by, bw, bh, '모험 시작', { size: compact ? 8 : 9, bg: '#3a2410', border: '#ffc63f', col: '#ffe9a0' });
+  txtC('최고 기록: ' + Math.max(1, SAVE.best) + '층' + (SAVE.abyss ? '  ·  무한 심연 해금' : ''), cx, by + bh + 5, 6, '#a89cc8', '600');
+  txtC(SAVE.bossKills ? '보스 격파 ' + SAVE.bossKills + '회' : '3층의 용암 군주를 쓰러뜨려라', cx, by + bh + 14, 5.5, '#8a80a8', '600');
+
+  btnUI('sound', W - 24, 6, 18, 13, SFX.muted ? 'OFF' : 'ON', { size: 5 });
+  txtC(IN.touchMode || ('ontouchstart' in window) ? '좌측 드래그 이동 · 우측 버튼 공격' : 'WASD 이동 · SPACE 공격 · SHIFT 대시', cx, H - 12, 5, '#7a7098', '600');
   if (SAVE.inv.length || SAVE.gold) {
-    txt('저장된 모험: ' + SAVE.gold.toLocaleString() + 'G · 장비 ' + SAVE.inv.length + '개', cx, H - 34, 5, '#6f6488', 'center', '600');
+    txt('저장된 모험: ' + SAVE.gold.toLocaleString() + 'G · 장비 ' + SAVE.inv.length + '개', cx, H - 21, 4.8, '#6f6488', 'center', '600');
   }
 }
 
