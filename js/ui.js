@@ -395,6 +395,7 @@ function drawBattleAllyUnit(u) {
       moving: ap.anim === 'move', walkPhase: u.walk || 0,
       atkP: ap.atkP, castP: ap.castP, castKind: ap.castKind,
       hurt: ap.hurt, flash: ap.flash, stun: u.stunT > 0,
+      win: !!(G.battle && G.battle.over && G.battle.result === 'win'),
       breath: (G.battle && G.battle.phase === 'prep') ? 1.5 : 1
     });
     return;
@@ -422,7 +423,8 @@ function drawBattleEnemyUnit(u) {
         x: u.x, y: gy, h, dir: flip, t: u.t, seed: u.bob, asc,
         moving: ap.anim === 'move', walkPhase: u.walk || 0,
         atkP: ap.atkP, castP: ap.castP, castKind: ap.castKind,
-        hurt: ap.hurt, flash: ap.flash, stun: u.stunT > 0, enemySide: true
+        hurt: ap.hurt, flash: ap.flash, stun: u.stunT > 0, enemySide: true,
+        win: !!(G.battle && G.battle.over && G.battle.result === 'lose')
       });
       return;
     }
@@ -442,7 +444,8 @@ function drawBattleEnemyUnit(u) {
       moving: ap.anim === 'move', walkPhase: u.walk || 0,
       atkP: ap.atkP, castP: ap.castP, castKind: ap.castKind,
       hurt: ap.hurt, flash: ap.flash, stun: u.stunT > 0,
-      isBoss: !!u.isBoss, goldGoblin: !!u.goldGoblin, summon: !!u.summon
+      isBoss: !!u.isBoss, goldGoblin: !!u.goldGoblin, summon: !!u.summon,
+      win: !!(G.battle && G.battle.over && G.battle.result === 'lose')
     });
     return;
   }
