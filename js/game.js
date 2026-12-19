@@ -498,9 +498,9 @@ function updateBattle(dt) {
     u.swing = Math.max(0, (u.swing || 0) - dt);
     // 진형 유지: 각자 진영에서 일정 거리까지만 전진
     const f = LAYOUT.field;
-    const adv = f.w * 0.24;
-    const minX = u.side === 'ally' ? u.homeX - 8 : u.homeX - adv;
-    const maxX = u.side === 'ally' ? u.homeX + adv : u.homeX + 8;
+    const cx0 = f.x + f.w / 2;
+    const minX = u.side === 'ally' ? u.homeX - 10 : cx0 + 12;
+    const maxX = u.side === 'ally' ? cx0 - 12 : u.homeX + 10;
     u.x = clamp(u.x, Math.max(f.x + 10, minX), Math.min(f.x + f.w - 10, maxX));
     const lane = f.h * 0.13;
     u.y = clamp(u.y, Math.max(f.y + 12, u.homeY - lane), Math.min(f.y + f.h - 10, u.homeY + lane));
