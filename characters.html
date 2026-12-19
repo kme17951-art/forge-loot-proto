@@ -18,7 +18,9 @@
   .sub { font-size: 11px; color: #b6a9d6; }
   .sub b { color: #ffd76a; }
   .grid { display: grid; grid-template-columns: repeat(6, 1fr); grid-auto-rows: 1fr; gap: 6px; flex: 1 1 auto; align-content: stretch; }
-  .c { position: relative; background: rgba(16,12,26,0.95); border: 1px solid #302a46; padding: 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .c { position: relative; background: rgba(16,12,26,0.95); border: 1px solid #3a3352; padding: 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; }
+  .c::before { content: ''; position: absolute; inset: 0; background: radial-gradient(circle at 50% 42%, var(--tint), transparent 68%); opacity: .5; }
+  .c > * { position: relative; }
   .c.hidden { border-color: #4a3a6a; background: rgba(22,16,34,0.95); }
   .c canvas { image-rendering: pixelated; }
   .n { font-size: 12px; color: #f0eaff; margin-top: 6px; text-align: center; line-height: 1.15; }
@@ -41,9 +43,9 @@
   <div>8:8 오토배틀 · 스테이지 방치 파밍 · 장비 합성 · 5층마다 보스 · 투기장</div>
   <div>kme17951-art.github.io/forge-loot-proto</div>
 </footer>
-<script src="js/audio.js?v=6"></script>
-<script src="js/sprites.js?v=6"></script>
-<script src="js/data.js?v=6"></script>
+<script src="js/audio.js?v=7"></script>
+<script src="js/sprites.js?v=7"></script>
+<script src="js/data.js?v=7"></script>
 <script>
 // 등급 범례
 const lg = document.getElementById('legend');
@@ -59,6 +61,7 @@ const WEAPSCALE = 1.6;
 CHARS.forEach((def, i) => {
   const card = document.createElement('div');
   card.className = 'c' + (def.hidden ? ' hidden' : '');
+  card.style.setProperty('--tint', def.hidden ? 'rgba(120,90,180,0.22)' : (def.pal.P || '#3f6c9e') + '55');
   const isHidden = !!def.hidden;
   // 스프라이트
   const size = 78;
@@ -78,9 +81,9 @@ CHARS.forEach((def, i) => {
     // 무기
     const wp = def.weapon;
     x.save();
-    x.translate(size * 0.80, size * 0.56);
-    x.rotate(-0.30);
-    x.drawImage(getWeaponSpriteO(wp, 3, false), -size * 0.22, -size * 0.46, size * 0.45, size * 0.45);
+    x.translate(size * 0.78, size * 0.66);
+    x.rotate(-0.42);
+    x.drawImage(getWeaponSpriteO(wp, 3, false), -size * 0.3, -size * 0.58, size * 0.60, size * 0.60);
     x.restore();
   }
   card.appendChild(cvs);
