@@ -738,6 +738,20 @@ function drawPropOne(p) {
     ctx.fillStyle = g; ctx.fillRect(sx - 30, sy - 44, 60, 60);
   }
 }
+function drawDecor() {
+  const camX = G.cam.x, camY = G.cam.y;
+  const MAP = { bones: 'bones', skull: 'skull', pebble: 'pebble', crack: 'crack', moss: 'moss', rubble: 'rubble' };
+  for (const d of G.decor) {
+    const sx = Math.round(d.x - camX), sy = Math.round(d.y - camY);
+    if (sx < -12 || sx > V.w + 12 || sy < -12 || sy > V.h + 12) continue;
+    const img = SPR[MAP[d.kind]];
+    if (!img) continue;
+    ctx.globalAlpha = d.kind === 'crack' ? 0.55 : 0.8;
+    if (d.kind === 'crack') { ctx.drawImage(img, sx - 4, sy - 4, 8, 8); }
+    else { ctx.drawImage(img, sx - 4, sy - 6 + Math.round(Math.sin(d.t) * 0.3), 8, 8); }
+    ctx.globalAlpha = 1;
+  }
+}
 function drawChests() {
   const camX = G.cam.x, camY = G.cam.y;
   for (const c of G.chests) {

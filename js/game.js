@@ -13,8 +13,8 @@ function resize() {
   const cssH = Math.max(240, Math.floor(window.innerHeight));
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   V.cssW = cssW; V.cssH = cssH; V.dpr = dpr;
-  let s = Math.round(Math.min(cssW / 380, cssH / 300));
-  s = Math.max(2, Math.min(3, s));
+  let s = Math.round(Math.min(cssW / 330, cssH / 190));
+  s = Math.max(2, Math.min(5, s));
   V.scale = s;
   V.w = Math.floor(cssW / s);
   V.h = Math.floor(cssH / s);
@@ -287,8 +287,8 @@ buildTiles();
 
 /* ───────── 원정(던전) 생성 ───────── */
 function arenaLayout(floor) {
-  const w = 700 + Math.min(4, floor - 1) * 60;
-  const h = 520 + Math.min(4, floor - 1) * 40;
+  const w = 560 + Math.min(4, floor - 1) * 50;
+  const h = 430 + Math.min(4, floor - 1) * 34;
   return { w, h };
 }
 function buildFloor(floor) {
@@ -315,15 +315,22 @@ function buildFloor(floor) {
   G.spawnT = 0.6;
   G.waveT = 0;
 
+  // 바닥 장식 (해골/뼈/자갈/균열/이끼)
+  G.decor = [];
+  const decorN = 26 + G.floor * 4;
+  for (let i = 0; i < decorN; i++) {
+    const x = 26 + Math.random() * (al.w - 52), y = 30 + Math.random() * (al.h - 56);
+    G.decor.push({ x, y, kind: pick(['bones', 'bones', 'pebble', 'pebble', 'crack', 'crack', 'skull', 'moss', 'rubble']), flip: Math.random() < 0.5, t: Math.random() * 6 });
+  }
   // 기둥 배치 (충돌)
   const cols = Math.floor(al.w / 190), rows = Math.floor(al.h / 150);
   for (let i = 1; i <= cols; i++) for (let j = 1; j <= rows; j++) {
     const x = i * (al.w / (cols + 1)), y = j * (al.h / (rows + 1));
     if (Math.hypot(x - al.w / 2, y - al.h / 2) < 90) continue;
-    if (Math.random() < 0.55) G.props.push({ x, y, kind: Math.random() < 0.55 ? 'pillar' : 'brazier', r: 7 });
+    if (Math.random() < 0.78) G.props.push({ x, y, kind: Math.random() < 0.6 ? 'pillar' : 'brazier', r: 7 });
   }
   // 벽 횃불
-  const torchN = 6 + floor;
+  const torchN = 8 + floor * 2;
   for (let i = 0; i < torchN; i++) {
     const t = Math.random();
     let x, y;
@@ -333,7 +340,7 @@ function buildFloor(floor) {
     G.torches.push({ x, y, t: Math.random() * 3 });
   }
   // 보물상자 2~3개
-  const cn = 2 + (Math.random() < 0.5 ? 1 : 0);
+  const cn = 3 + (Math.random() < 0.45 ? 1 : 0);
   for (let i = 0; i < cn; i++) {
     let x, y, ok = false, tries = 0;
     while (!ok && tries++ < 40) {

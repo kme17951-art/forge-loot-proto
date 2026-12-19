@@ -114,7 +114,10 @@ function drawPlayerSprite() {
     const wspr = P.dir === 'up' ? spr.white.up[frame] : (P.dir === 'down' ? spr.white.down[frame] : spr.white.side[frame]);
     ctx.drawImage(wspr, px - 8, Math.round(py - 15 + bob));
   } else {
-    ctx.drawImage(set[frame], px - 8, Math.round(py - 15 + bob));
+    const ol = spr.out;
+    const setO = ol ? (P.dir === 'up' ? ol.up : P.dir === 'down' ? ol.down : P.dir === 'right' ? ol.side : ol.sideR) : null;
+    if (setO) ctx.drawImage(setO[frame], px - 9, Math.round(py - 16 + bob));
+    else ctx.drawImage(set[frame], px - 8, Math.round(py - 15 + bob));
   }
 
   // 손에 든 무기 (휘두르기)
@@ -127,12 +130,12 @@ function drawPlayerSprite() {
     } else {
       ang = Math.atan2(P.dirY, P.dirX) + (P.dir === 'up' ? -0.5 : P.dir === 'down' ? 0.55 : 0.35);
     }
-    const sprW = it ? getWeaponSprite(it.type, it.rarity, it.awaken) : null;
+    const sprW = it ? getWeaponSpriteO(it.type, it.rarity, it.awaken) : null;
     if (sprW) {
       ctx.save();
       ctx.translate(px, py - 6 + bob);
       ctx.rotate(ang + Math.PI / 2);
-      ctx.drawImage(sprW, -8, -15);
+      ctx.drawImage(sprW, -9, -16, 18, 18);
       ctx.restore();
       // 칼끝 궤적
       if (P.swingT > 0) {
@@ -281,10 +284,14 @@ function drawDarkness() {
 function drawHUD() {
   const W = V.w;
   // HP
-  const hpW = Math.min(96, W * 0.44), hpX = 8, hpY = 8;
+  const hpW = Math.min(96, W * 0.44), hpX = 14, hpY = 9;
   const st = playerStats();
-  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  // 하트 아이콘
+  ctx.drawImage(SPR.heart, 4, hpY - 1);
+  ctx.fillStyle = 'rgba(0,0,0,0.62)';
   ctx.fillRect(hpX - 2, hpY - 2, hpW + 4, 11);
+  ctx.fillStyle = '#0c0a14';
+  ctx.fillRect(hpX - 1, hpY - 1, hpW + 2, 1);
   ctx.fillStyle = '#3b1620';
   ctx.fillRect(hpX, hpY, hpW, 7);
   const ratio = clamp(P.hp / P.maxHp, 0, 1);
@@ -299,6 +306,14 @@ function drawHUD() {
   ctx.strokeStyle = '#0c0a14'; ctx.lineWidth = 1;
   ctx.strokeRect(hpX - 0.5, hpY - 0.5, hpW + 1, 8);
   txt(Math.ceil(P.hp) + '/' + P.maxHp, hpX + 1, hpY + 9, 6, '#ffe0e0', 'left', '700');
+  // 상태 표시 (특성/각성)
+  const cc = CH_DEF();
+  if (cc) {
+    const tagName = SAVE.asc[cc.id] ? cc.asc.name : cc.trait.name;
+    const tw = measure(tagName, 5) + 6;
+    panel(W - tw - 4, 38, tw, 10, { bg: SAVE.asc[cc.id] ? 'rgba(60,44,10,0.85)' : 'rgba(16,26,34,0.8)', border: SAVE.asc[cc.id] ? '#ffd76a' : '#3f6a7a', inner: false });
+    txtC(tagName, W - 4 - tw / 2, 40, 5, SAVE.asc[cc.id] ? '#ffe9a0' : '#8ff7ff');
+  }
 
   // 골드
   const goldStr = SAVE.gold.toLocaleString();
@@ -314,9 +329,10 @@ function drawHUD() {
   // 무기 표시
   const it = SAVE.equipped ? SAVE.inv.find(i => i.uid === SAVE.equipped) : null;
   const bx = 6, by = 24;
-  panel(bx, by, 84, 16, { bg: 'rgba(10,8,18,0.78)', border: '#3e3656', inner: false });
+  const eqw = SAVE.equipped ? SAVE.inv.find(i => i.uid === SAVE.equipped) : null;
+  panel(bx, by, 84, 16, { bg: 'rgba(10,8,18,0.82)', border: eqw ? RAR[eqw.rarity].col : '#3e3656', inner: false });
   if (it) {
-    ctx.drawImage(getWeaponSprite(it.type, it.rarity, it.awaken), bx + 1, by + 0, 16, 16);
+    ctx.drawImage(getWeaponSpriteO(it.type, it.rarity, it.awaken), bx + 1, by - 1, 18, 18);
     txt(it.name.slice(0, 9), bx + 18, by + 2, 6, RAR[it.rarity].col);
     txt('ATK ' + playerAtkValue(), bx + 18, by + 9, 5, '#c8c0d8', 'left', '600');
   } else {
@@ -756,17 +772,18 @@ function drawSelect() {
     const spr = CHAR_SPR[c.id + (asc ? '_asc' : '')];
     const sc = 3;
     const bob = Math.sin(G.time * 2.4 + i * 1.7) * 1.6;
-    ctx.drawImage(spr.down[0], cx + 4, Math.round(cy + cardH / 2 - 24 + bob), 16 * sc, 16 * sc);
+    ctx.drawImage(spr.out ? spr.out.down[0] : spr.down[0], cx + 3, Math.round(cy + cardH / 2 - 25 + bob), 16 * sc + 2, 16 * sc + 2);
     ctx.save();
-    ctx.translate(cx + 4 + 24, cy + cardH / 2 + bob);
-    ctx.rotate(-0.55 + Math.sin(G.time * 1.6 + i) * 0.15);
-    ctx.drawImage(getWeaponSprite(['hammer', 'sword', 'great', 'dagger'][i], asc ? 5 : 2, asc), -12, -18, 24, 24);
+    ctx.translate(cx + 6 + 24, cy + cardH / 2 + 8 + bob);
+    ctx.rotate(-0.5 + Math.sin(G.time * 1.6 + i) * 0.12);
+    ctx.drawImage(getWeaponSpriteO(['hammer', 'sword', 'great', 'dagger'][i], asc ? 5 : 2, asc), -9, -9, 18, 18);
     ctx.restore();
-    const tx = cx + 4 + 16 * sc + 6;
+    const tx = cx + 6 + 16 * sc + 4;
     txt((i + 1) + '. ' + c.name, tx, cy + 4, 6.5, asc ? '#ffe9a0' : '#f0eaff');
     txt('특성 · ' + c.trait.name, tx, cy + 13, 6, '#8ff7ff');
     wrapText(c.trait.desc, tx, cy + 21, cardW - (16 * sc + 14), 5, '#c8c0dc', 7);
-    const hy = cy + cardH - 22;
+    ctx.fillStyle = '#3a3450'; ctx.fillRect(tx, cy + 40, cardW - (16 * sc + 14), 0.6);
+    const hy = Math.min(cy + 45, cy + cardH - 22);
     if (asc) {
       txt('★ ' + c.asc.name, tx, hy, 6, c.asc.aura || '#ffd76a');
       wrapText(c.asc.passive.desc, tx, hy + 9, cardW - (16 * sc + 14), 4.5, '#c0b0e0', 6);
@@ -1035,6 +1052,7 @@ function draw() {
   const camX0 = G.cam.x, camY0 = G.cam.y;
   G.cam.x -= G.shakeX; G.cam.y -= G.shakeY;
   drawFloorTiles();
+  drawDecor();
   drawHazards();
   drawPickups();
   drawChests();

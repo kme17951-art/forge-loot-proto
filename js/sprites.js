@@ -63,6 +63,13 @@ function tintSprite(c, col, alpha) {
   return n;
 }
 function px(c, x, y, w, h, col) { c.fillStyle = col; c.fillRect(x, y, w, h); }
+function outlineOf(c, col) {
+  const n = _cv(c.width + 2, c.height + 2), x = n.getContext('2d');
+  const sil = tintSprite(c, col || '#07060c', 1);
+  for (const [dx, dy] of [[1, 0], [0, 1], [2, 1], [1, 2], [0, 2], [2, 0], [0, 0], [2, 2]]) x.drawImage(sil, dx, dy);
+  x.drawImage(c, 1, 1);
+  return n;
+}
 
 /* ───────────── 플레이어 캐릭터 4종 (선택/교체 가능) ───────────── */
 const CHAR_DEFS = [
@@ -826,6 +833,26 @@ const BMP_FONT = {
   'T': ['111', '010', '010', '010', '010'],
   'U': ['101', '101', '101', '101', '111'],
   'P': ['111', '101', '111', '100', '100'],
+  'A': ['010', '101', '111', '101', '101'],
+  'B': ['111', '101', '111', '101', '111'],
+  'D': ['111', '101', '101', '101', '111'],
+  'E': ['111', '100', '111', '100', '111'],
+  'F': ['111', '100', '111', '100', '100'],
+  'H': ['101', '101', '111', '101', '101'],
+  'J': ['001', '001', '001', '101', '111'],
+  'K': ['101', '101', '110', '101', '101'],
+  'L': ['100', '100', '100', '100', '111'],
+  'M': ['101', '111', '111', '101', '101'],
+  'N': ['101', '111', '111', '111', '101'],
+  'O': ['111', '101', '101', '101', '111'],
+  'Q': ['111', '101', '101', '111', '001'],
+  'S': ['111', '100', '111', '001', '111'],
+  'V': ['101', '101', '101', '101', '010'],
+  'W': ['101', '101', '111', '111', '101'],
+  'X': ['101', '101', '010', '101', '101'],
+  'Y': ['101', '101', '010', '010', '010'],
+  'Z': ['111', '001', '010', '100', '111'],
+  'Lv': ['000', '000', '000', '000', '000'],
   ' ': ['000', '000', '000', '000', '000']
 };
 function bmpWidth(text, scale) { return text.length * 4 * scale - scale; }
@@ -846,4 +873,100 @@ function drawBmp(ctx, text, x, y, scale, color, outline) {
       }
     }
   }
+}
+
+
+/* ── 바닥 장식 (8×8) ── */
+SPR.bones = makeSprite([
+ '........',
+ '..11....',
+ '.1221...',
+ '.1221...',
+ '..112...',
+ '...121..',
+ '..1221..',
+ '........'
+], { '1': '#8a8478', '2': '#c8c2b4' }, 8);
+SPR.skull = makeSprite([
+ '........',
+ '.111111.',
+ '12222221',
+ '12111211',
+ '12222221',
+ '.122221.',
+ '..1111..',
+ '........'
+], { '1': '#6f6a60', '2': '#bdb7a8' }, 8);
+SPR.pebble = makeSprite([
+ '........',
+ '........',
+ '..11....',
+ '.1221...',
+ '.1221...',
+ '..11....',
+ '........',
+ '........'
+], { '1': '#2f3442', '2': '#454c5e' }, 8);
+SPR.crack = makeSprite([
+ '.1....1.',
+ '.1...1..',
+ '..1..1..',
+ '..1.1...',
+ '...11...',
+ '...1.1..',
+ '..1...1.',
+ '..1....1'
+], { '1': '#151a24' }, 8);
+SPR.moss = makeSprite([
+ '........',
+ '..111...',
+ '.11111..',
+ '.1111...',
+ '..11.1..',
+ '....1...',
+ '........',
+ '........'
+], { '1': '#2c4a2e' }, 8);
+SPR.rubble = makeSprite([
+ '........',
+ '...1....',
+ '..121...',
+ '.1221...',
+ '..121...',
+ '...1....',
+ '........',
+ '........'
+], { '1': '#232833', '2': '#3a4152' }, 8);
+SPR.grass = makeSprite([
+ '........',
+ '..1..1..',
+ '.1.1.1..',
+ '..1.1..1',
+ '.1..1.1.',
+ '........',
+ '........',
+ '........'
+], { '1': '#2f4a34' }, 8);
+
+/* ── 외곽선 캐시 ── */
+(function () {
+  const ids = ['slime', 'goblin', 'skeleton', 'imp'];
+  for (const id of ids) SPR[id + 'O'] = outlineOf(SPR[id]);
+  for (const id of ['kingSlime', 'skelCap', 'lavaLord']) SPR[id + 'O'] = outlineOf(SPR[id]);
+  SPR.coinO = outlineOf(SPR.coin);
+  for (const def of CHAR_DEFS) {
+    for (const key of [def.id, def.id + '_asc']) {
+      const set = CHAR_SPR[key];
+      if (!set) continue;
+      set.out = { down: set.down.map(c => outlineOf(c)), up: set.up.map(c => outlineOf(c)), side: set.side.map(c => outlineOf(c)), sideR: set.sideR.map(c => outlineOf(c)) };
+    }
+  }
+})();
+function getWeaponSpriteO(type, rarity, awaken) {
+  const key = 'o_' + type + '_' + rarity + '_' + (awaken ? 1 : 0);
+  if (!WEAPON_SPR[key]) {
+    const c = getWeaponSprite(type, rarity, awaken);
+    WEAPON_SPR[key] = outlineOf(c, '#0a0812');
+  }
+  return WEAPON_SPR[key];
 }
