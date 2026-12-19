@@ -1,0 +1,466 @@
+{
+  "redsword": {
+    "canvas": [
+      370,
+      355
+    ],
+    "anchor_x": 185,
+    "base_y": 341,
+    "frames": [
+      {
+        "name": "redsword_idle",
+        "pose": "idle",
+        "file": "assets/brotato/redsword_idle.png",
+        "canvas": [
+          370,
+          355
+        ],
+        "anchor_x": 185,
+        "base_y": 341,
+        "bbox": [
+          51,
+          242,
+          346,
+          544
+        ],
+        "opaque": 50527,
+        "semi_alpha": 1147
+      },
+      {
+        "name": "redsword_walk_left",
+        "pose": "walk_left",
+        "file": "assets/brotato/redsword_walk_left.png",
+        "canvas": [
+          370,
+          355
+        ],
+        "anchor_x": 185,
+        "base_y": 341,
+        "bbox": [
+          345,
+          251,
+          670,
+          540
+        ],
+        "opaque": 49255,
+        "semi_alpha": 1106
+      },
+      {
+        "name": "redsword_walk_right",
+        "pose": "walk_right",
+        "file": "assets/brotato/redsword_walk_right.png",
+        "canvas": [
+          370,
+          355
+        ],
+        "anchor_x": 185,
+        "base_y": 341,
+        "bbox": [
+          662,
+          247,
+          989,
+          544
+        ],
+        "opaque": 48370,
+        "semi_alpha": 1090
+      },
+      {
+        "name": "redsword_attack",
+        "pose": "attack",
+        "file": "assets/brotato/redsword_attack.png",
+        "canvas": [
+          370,
+          355
+        ],
+        "anchor_x": 185,
+        "base_y": 341,
+        "bbox": [
+          959,
+          215,
+          1300,
+          543
+        ],
+        "opaque": 46771,
+        "semi_alpha": 3851
+      }
+    ]
+  },
+  "mage": {
+    "canvas": [
+      315,
+      449
+    ],
+    "anchor_x": 157,
+    "base_y": 435,
+    "frames": [
+      {
+        "name": "mage_idle",
+        "pose": "idle",
+        "file": "assets/brotato/mage_idle.png",
+        "canvas": [
+          315,
+          449
+        ],
+        "anchor_x": 157,
+        "base_y": 435,
+        "bbox": [
+          63,
+          242,
+          346,
+          583
+        ],
+        "opaque": 55500,
+        "semi_alpha": 1561
+      },
+      {
+        "name": "mage_walk_left",
+        "pose": "walk_left",
+        "file": "assets/brotato/mage_walk_left.png",
+        "canvas": [
+          315,
+          449
+        ],
+        "anchor_x": 157,
+        "base_y": 435,
+        "bbox": [
+          388,
+          246,
+          671,
+          581
+        ],
+        "opaque": 55392,
+        "semi_alpha": 1464
+      },
+      {
+        "name": "mage_walk_right",
+        "pose": "walk_right",
+        "file": "assets/brotato/mage_walk_right.png",
+        "canvas": [
+          315,
+          449
+        ],
+        "anchor_x": 157,
+        "base_y": 435,
+        "bbox": [
+          708,
+          243,
+          994,
+          581
+        ],
+        "opaque": 55396,
+        "semi_alpha": 1504
+      },
+      {
+        "name": "mage_attack",
+        "pose": "attack",
+        "file": "assets/brotato/mage_attack.png",
+        "canvas": [
+          315,
+          449
+        ],
+        "anchor_x": 157,
+        "base_y": 435,
+        "bbox": [
+          1016,
+          161,
+          1301,
+          583
+        ],
+        "opaque": 65958,
+        "semi_alpha": 1882
+      }
+    ]
+  },
+  "knight": {
+    "canvas": [
+      369,
+      337
+    ],
+    "anchor_x": 184,
+    "base_y": 323,
+    "frames": [
+      {
+        "name": "knight_idle",
+        "pose": "idle",
+        "file": "assets/brotato/knight_idle.png",
+        "canvas": [
+          369,
+          337
+        ],
+        "anchor_x": 184,
+        "base_y": 323,
+        "bbox": [
+          48,
+          241,
+          330,
+          545
+        ],
+        "opaque": 56574,
+        "semi_alpha": 942
+      },
+      {
+        "name": "knight_walk_left",
+        "pose": "walk_left",
+        "file": "assets/brotato/knight_walk_left.png",
+        "canvas": [
+          369,
+          337
+        ],
+        "anchor_x": 184,
+        "base_y": 323,
+        "bbox": [
+          360,
+          241,
+          655,
+          542
+        ],
+        "opaque": 56056,
+        "semi_alpha": 996
+      },
+      {
+        "name": "knight_walk_right",
+        "pose": "walk_right",
+        "file": "assets/brotato/knight_walk_right.png",
+        "canvas": [
+          369,
+          337
+        ],
+        "anchor_x": 184,
+        "base_y": 323,
+        "bbox": [
+          678,
+          241,
+          972,
+          542
+        ],
+        "opaque": 55770,
+        "semi_alpha": 977
+      },
+      {
+        "name": "knight_attack",
+        "pose": "attack",
+        "file": "assets/brotato/knight_attack.png",
+        "canvas": [
+          369,
+          337
+        ],
+        "anchor_x": 184,
+        "base_y": 323,
+        "bbox": [
+          981,
+          232,
+          1321,
+          544
+        ],
+        "opaque": 59850,
+        "semi_alpha": 2023
+      }
+    ]
+  },
+  "goblin": {
+    "canvas": [
+      584,
+      469
+    ],
+    "anchor_x": 292,
+    "base_y": 455,
+    "frames": [
+      {
+        "name": "goblin_idle",
+        "pose": "idle",
+        "file": "assets/brotato/goblin_idle.png",
+        "canvas": [
+          584,
+          469
+        ],
+        "anchor_x": 292,
+        "base_y": 455,
+        "bbox": [
+          122,
+          175,
+          563,
+          614
+        ],
+        "opaque": 122431,
+        "semi_alpha": 1690
+      },
+      {
+        "name": "goblin_attack",
+        "pose": "attack",
+        "file": "assets/brotato/goblin_attack.png",
+        "canvas": [
+          584,
+          469
+        ],
+        "anchor_x": 292,
+        "base_y": 455,
+        "bbox": [
+          693,
+          168,
+          1248,
+          611
+        ],
+        "opaque": 121142,
+        "semi_alpha": 3325
+      }
+    ]
+  },
+  "skeleton": {
+    "canvas": [
+      548,
+      514
+    ],
+    "anchor_x": 274,
+    "base_y": 500,
+    "frames": [
+      {
+        "name": "skeleton_idle",
+        "pose": "idle",
+        "file": "assets/brotato/skeleton_idle.png",
+        "canvas": [
+          548,
+          514
+        ],
+        "anchor_x": 274,
+        "base_y": 500,
+        "bbox": [
+          180,
+          143,
+          571,
+          630
+        ],
+        "opaque": 104899,
+        "semi_alpha": 1926
+      },
+      {
+        "name": "skeleton_attack",
+        "pose": "attack",
+        "file": "assets/brotato/skeleton_attack.png",
+        "canvas": [
+          548,
+          514
+        ],
+        "anchor_x": 274,
+        "base_y": 500,
+        "bbox": [
+          718,
+          153,
+          1237,
+          630
+        ],
+        "opaque": 102578,
+        "semi_alpha": 1776
+      }
+    ]
+  },
+  "golem": {
+    "canvas": [
+      600,
+      487
+    ],
+    "anchor_x": 300,
+    "base_y": 473,
+    "frames": [
+      {
+        "name": "golem_idle",
+        "pose": "idle",
+        "file": "assets/brotato/golem_idle.png",
+        "canvas": [
+          600,
+          487
+        ],
+        "anchor_x": 300,
+        "base_y": 473,
+        "bbox": [
+          73,
+          151,
+          615,
+          613
+        ],
+        "opaque": 154704,
+        "semi_alpha": 2455
+      },
+      {
+        "name": "golem_attack",
+        "pose": "attack",
+        "file": "assets/brotato/golem_attack.png",
+        "canvas": [
+          600,
+          487
+        ],
+        "anchor_x": 300,
+        "base_y": 473,
+        "bbox": [
+          708,
+          206,
+          1279,
+          647
+        ],
+        "opaque": 149303,
+        "semi_alpha": 4205
+      }
+    ]
+  },
+  "cat": {
+    "canvas": [
+      357,
+      309
+    ],
+    "anchor_x": 178,
+    "base_y": 295,
+    "frames": [
+      {
+        "name": "cat_idle",
+        "pose": "idle",
+        "file": "assets/brotato/cat_idle.png",
+        "canvas": [
+          357,
+          309
+        ],
+        "anchor_x": 178,
+        "base_y": 295,
+        "opaque": 41667,
+        "semi_alpha": 1056
+      },
+      {
+        "name": "cat_walk_left",
+        "pose": "walk_left",
+        "file": "assets/brotato/cat_walk_left.png",
+        "canvas": [
+          357,
+          309
+        ],
+        "anchor_x": 178,
+        "base_y": 295,
+        "opaque": 41763,
+        "semi_alpha": 1077
+      },
+      {
+        "name": "cat_walk_right",
+        "pose": "walk_right",
+        "file": "assets/brotato/cat_walk_right.png",
+        "canvas": [
+          357,
+          309
+        ],
+        "anchor_x": 178,
+        "base_y": 295,
+        "opaque": 40660,
+        "semi_alpha": 1048
+      },
+      {
+        "name": "cat_attack",
+        "pose": "attack",
+        "file": "assets/brotato/cat_attack.png",
+        "canvas": [
+          357,
+          309
+        ],
+        "anchor_x": 178,
+        "base_y": 295,
+        "opaque": 41579,
+        "semi_alpha": 1413
+      }
+    ]
+  }
+}

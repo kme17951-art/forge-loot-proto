@@ -1,0 +1,65 @@
+{
+  "canvas": [
+    357,
+    309
+  ],
+  "base_y": 295,
+  "frames": [
+    {
+      "name": "cat_idle",
+      "file": "work/forge-loot-proto/qa/brotato_test/cat_idle.png",
+      "bbox": [
+        72,
+        247,
+        342,
+        527
+      ],
+      "anchor_x": 178,
+      "base_y": 295,
+      "opaque": 41667,
+      "semi_alpha": 1056
+    },
+    {
+      "name": "cat_walk_left",
+      "file": "work/forge-loot-proto/qa/brotato_test/cat_walk_left.png",
+      "bbox": [
+        377,
+        246,
+        651,
+        526
+      ],
+      "anchor_x": 178,
+      "base_y": 295,
+      "opaque": 41763,
+      "semi_alpha": 1077
+    },
+    {
+      "name": "cat_walk_right",
+      "file": "work/forge-loot-proto/qa/brotato_test/cat_walk_right.png",
+      "bbox": [
+        679,
+        244,
+        948,
+        525
+      ],
+      "anchor_x": 178,
+      "base_y": 295,
+      "opaque": 40660,
+      "semi_alpha": 1048
+    },
+    {
+      "name": "cat_attack",
+      "file": "work/forge-loot-proto/qa/brotato_test/cat_attack.png",
+      "bbox": [
+        974,
+        256,
+        1302,
+        526
+      ],
+      "anchor_x": 178,
+      "base_y": 295,
+      "opaque": 41579,
+      "semi_alpha": 1413
+    }
+  ]
+}

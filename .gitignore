@@ -1,1 +1,5 @@
 tests/__pycache__/
+qa/__pycache__/
+qa/snake_shots/
+qa/brotato_src/_prev_*.png
+qa/brotato_src/_contact_dark.png

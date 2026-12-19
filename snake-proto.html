@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0816">
+<meta name="description" content="🐍 스네이크 분대 — 브로타토 × SNKRX 스타일 미니 프로토타입. 선두를 조종해 최대 8명 용병 분대를 이끌고 고블린·해골·불주먹 용암 골렘에 맞서는 한 손 액션!">
+<title>🐍 스네이크 분대 — 브로타토 × SNKRX 미니 프로토타입</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23160f27'/%3E%3Cpath d='M6 22c0-5 4-8 9-8h2c3 0 4-2 4-4h5c0 5-3 8-8 8h-3c-3 0-4 1-4 4z' fill='%2374d96b'/%3E%3Ccircle cx='23' cy='8' r='1.4' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#0b0816; --panel:rgba(30,22,52,.94); --panel2:#2b2148; --line:#4a3a78;
+  --gold:#ffd45a; --ink:#0d0917; --txt:#f5f0ff; --muted:#b0a3d0;
+  --red:#ff5a66; --green:#6fe07a; --cyan:#4be3ff;
+  --font:'Apple SD Gothic Neo','Pretendard','Malgun Gothic','Noto Sans KR',system-ui,-apple-system,sans-serif;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--txt);font-family:var(--font);
+  touch-action:none;overscroll-behavior:none;user-select:none;-webkit-user-select:none}
+canvas#game{position:fixed;inset:0;display:block;touch-action:none;cursor:crosshair}
+.hidden{display:none !important}
+button{font-family:var(--font);cursor:pointer;border:0;color:var(--txt)}
+button:active{transform:translateY(1px) scale(.985)}
+
+/* ============ HUD ============ */
+#hud{position:fixed;inset:0;pointer-events:none;z-index:5;padding:max(10px,env(safe-area-inset-top)) 12px 0 12px}
+.hud-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.hud-left{display:flex;flex-direction:column;gap:5px;min-width:0}
+.stat{display:flex;align-items:center;gap:6px;background:rgba(15,10,28,.78);border:2px solid var(--line);border-radius:12px;padding:3px 8px 3px 6px;box-shadow:0 3px 0 rgba(0,0,0,.35)}
+.stat .ico{font-size:14px;line-height:1}
+.bar{position:relative;width:128px;height:12px;background:#120d20;border-radius:7px;overflow:hidden;border:1px solid #0a0714}
+.bar i{position:absolute;left:0;top:0;bottom:0;width:100%;border-radius:6px;background:linear-gradient(180deg,#ff7c86,#e0324a);transition:width .12s linear}
+.bar.xp{width:94px;height:9px}
+.bar.xp i{background:linear-gradient(180deg,#7ff0ff,#2ea6ff)}
+.stat .val{font-size:12px;font-weight:900;letter-spacing:.02em;min-width:30px;text-align:right}
+.hud-center{flex:1;text-align:center;min-width:0;padding-top:1px}
+#waveBadge{display:inline-block;font-weight:900;font-size:13px;letter-spacing:.12em;color:var(--gold);background:rgba(15,10,28,.8);border:2px solid #6b5320;border-radius:999px;padding:2px 12px;text-shadow:0 2px 0 #000}
+#waveName{font-size:13px;font-weight:800;color:#d9cff6;margin-top:3px;text-shadow:0 2px 0 #000;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hud-right{display:flex;align-items:center;gap:6px}
+#goldBadge{display:flex;align-items:center;gap:4px;font-weight:900;font-size:15px;background:rgba(15,10,28,.82);border:2px solid #7a6124;border-radius:12px;padding:4px 10px;color:var(--gold);text-shadow:0 2px 0 #000;box-shadow:0 3px 0 rgba(0,0,0,.35)}
+#goldBadge.bump{animation:bump .22s ease}
+@keyframes bump{0%{transform:scale(1)}40%{transform:scale(1.16)}100%{transform:scale(1)}}
+#muteBtn{pointer-events:auto;width:36px;height:36px;border-radius:12px;background:rgba(15,10,28,.82);border:2px solid var(--line);font-size:16px;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 0 rgba(0,0,0,.35)}
+#muteBtn.off{opacity:.55}
+
+#bossBar{margin:8px auto 0;max-width:560px;width:88%;text-align:center}
+#bossName{font-weight:900;font-size:13px;color:#ffb46a;text-shadow:0 2px 0 #000;letter-spacing:.04em;margin-bottom:3px}
+.bar.boss{width:100%;height:16px;border:2px solid #8a3a1c;border-radius:9px;box-shadow:0 3px 0 rgba(0,0,0,.4),0 0 18px rgba(255,110,40,.35)}
+.bar.boss i{background:linear-gradient(180deg,#ffcb5e,#ff6a2a 55%,#d8321a);transition:width .1s linear}
+
+#squadStrip{position:absolute;left:12px;bottom:max(10px,env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;gap:5px;max-width:min(66vw,560px)}
+.chip{display:flex;align-items:center;gap:3px;font-size:11px;font-weight:800;background:rgba(15,10,28,.78);border:2px solid var(--line);border-radius:999px;padding:2px 8px 2px 5px;box-shadow:0 2px 0 rgba(0,0,0,.35)}
+.chip img{height:20px;width:20px;object-fit:contain}
+.chip.star2{border-color:#b8901e;color:var(--gold);background:rgba(50,34,8,.85);box-shadow:0 0 10px rgba(255,212,90,.35),0 2px 0 rgba(0,0,0,.35)}
+.chip .st{font-size:10px;letter-spacing:-1px}
+.squad-count{font-size:11px;font-weight:900;color:var(--muted);background:rgba(15,10,28,.7);border-radius:999px;padding:3px 9px;align-self:center}
+
+#banner{position:fixed;left:50%;top:26%;transform:translate(-50%,-50%);text-align:center;pointer-events:none;z-index:6;opacity:0;width:94vw}
+#banner.show{animation:bannerPop 2s cubic-bezier(.2,.9,.25,1.15) forwards}
+@keyframes bannerPop{
+  0%{opacity:0;transform:translate(-50%,-50%) scale(.5)}
+  14%{opacity:1;transform:translate(-50%,-50%) scale(1.08)}
+  24%{transform:translate(-50%,-50%) scale(1)}
+  78%{opacity:1}
+  100%{opacity:0;transform:translate(-50%,-62%) scale(.96)}
+}
+#bannerTitle{font-size:clamp(40px,8vw,78px);font-weight:900;letter-spacing:.04em;color:#fff;
+  -webkit-text-stroke:3px var(--ink);paint-order:stroke fill;text-shadow:0 6px 0 rgba(0,0,0,.5),0 0 34px rgba(255,140,60,.55)}
+#bannerTitle.danger{color:#ffb43e;text-shadow:0 6px 0 rgba(0,0,0,.5),0 0 34px rgba(255,80,30,.8)}
+#bannerSub{margin-top:2px;font-size:clamp(15px,3.2vw,24px);font-weight:900;color:var(--gold);-webkit-text-stroke:1px var(--ink);paint-order:stroke fill;letter-spacing:.02em}
+
+/* ============ overlays ============ */
+.overlay{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:16px;
+  background:radial-gradient(ellipse at 50% 38%,rgba(18,12,34,.55),rgba(6,4,14,.88));backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+.panel{background:var(--panel);border:3px solid var(--line);border-radius:22px;box-shadow:0 10px 0 rgba(0,0,0,.45),0 0 0 2px var(--ink),0 24px 60px rgba(0,0,0,.6);padding:22px;max-width:100%;animation:popIn .22s cubic-bezier(.2,1.3,.4,1)}
+@keyframes popIn{0%{transform:scale(.9);opacity:0}100%{transform:scale(1);opacity:1}}
+
+/* title */
+.title-panel{width:min(500px,94vw);text-align:center;padding:26px 22px 22px}
+.logo{font-size:clamp(32px,7vw,46px);font-weight:900;letter-spacing:-.01em;line-height:1.1;color:#8ff07e;-webkit-text-stroke:2px var(--ink);paint-order:stroke fill;text-shadow:0 4px 0 rgba(0,0,0,.55)}
+.logo span{color:var(--gold);-webkit-text-stroke:2px var(--ink);paint-order:stroke fill}
+.tagline{margin-top:6px;font-size:13px;font-weight:800;color:var(--muted);letter-spacing:.04em}
+.howto{list-style:none;margin:16px 0 0;padding:12px 14px;background:rgba(10,7,20,.55);border:2px solid #352a56;border-radius:14px;text-align:left;font-size:13px;font-weight:700;color:#d9d0f2;display:grid;gap:7px}
+.howto b{color:var(--gold)}
+.howto .em{font-size:15px;margin-right:4px}
+.big-btn{margin-top:18px;width:100%;padding:14px 20px;font-size:20px;font-weight:900;letter-spacing:.02em;color:#2a1500;
+  background:linear-gradient(180deg,#ffe27a,#ffb52e);border:3px solid #6b4400;border-radius:16px;box-shadow:0 6px 0 #6b4400,0 10px 24px rgba(255,170,40,.35)}
+.big-btn:active{box-shadow:0 3px 0 #6b4400;transform:translateY(3px)}
+.foot-note{margin-top:10px;font-size:11px;color:#8d80b0;font-weight:700}
+
+/* shop */
+#shopScreen{align-items:flex-end;padding:0}
+@media (min-width:760px){#shopScreen{align-items:center;padding:18px}}
+.shop-panel{width:min(880px,100%);max-height:86vh;overflow-y:auto;border-radius:24px 24px 0 0;padding:16px 16px 16px;display:flex;flex-direction:column;gap:10px}
+@media (min-width:760px){.shop-panel{border-radius:24px;padding:20px 22px 18px}}
+.shop-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.shop-title{font-size:clamp(18px,3.6vw,24px);font-weight:900;color:var(--gold);text-shadow:0 2px 0 #000}
+.shop-sub{font-size:12px;font-weight:800;color:var(--muted);margin-top:2px}
+.shop-gold{font-size:20px;font-weight:900;color:var(--gold);background:rgba(10,7,20,.6);border:2px solid #7a6124;border-radius:14px;padding:4px 12px;white-space:nowrap;text-shadow:0 2px 0 #000}
+.squad-line{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:8px 10px;background:rgba(10,7,20,.5);border:2px solid #332957;border-radius:12px;min-height:40px}
+.squad-line .lbl{font-size:11px;font-weight:900;color:var(--muted);margin-right:2px}
+.offers{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}
+@media (min-width:760px){.offers{grid-template-columns:repeat(4,1fr)}}
+.offer{position:relative;background:linear-gradient(180deg,#332859,#261e42);border:2px solid #514080;border-radius:16px;padding:8px 8px 9px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:5px;box-shadow:0 4px 0 rgba(0,0,0,.35);overflow:hidden}
+.offer::before{content:'';position:absolute;inset:-40% -40% auto;height:120%;background:radial-gradient(ellipse at 50% 30%,var(--c,#888) 0%,transparent 62%);opacity:.34;pointer-events:none}
+.offer.sold{opacity:.42;filter:grayscale(.7)}
+.offer-art{height:96px;width:100%;display:flex;align-items:flex-end;justify-content:center;position:relative;z-index:1}
+.offer-art img{max-width:100%;object-fit:contain;filter:drop-shadow(0 4px 4px rgba(0,0,0,.45))}
+.offer-name{font-size:14px;font-weight:900;color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.6);line-height:1.15}
+.offer-skill{font-size:11px;font-weight:900;color:var(--c,var(--gold));letter-spacing:.01em}
+.offer-desc{font-size:10.5px;font-weight:700;color:#c9bdea;line-height:1.25;min-height:26px}
+.buy-btn{margin-top:2px;width:100%;padding:7px 4px;border-radius:11px;font-size:13px;font-weight:900;color:#2a1500;background:linear-gradient(180deg,#ffe27a,#ffb52e);border:2px solid #6b4400;box-shadow:0 3px 0 #6b4400;position:relative;z-index:1}
+.buy-btn:disabled{background:#3a3159;border-color:#2a2246;box-shadow:0 3px 0 #1d1733;color:#7f75a3;cursor:default;transform:none}
+.buy-btn:not(:disabled):active{box-shadow:0 1px 0 #6b4400;transform:translateY(2px)}
+.shop-foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between}
+.btn{padding:10px 16px;border-radius:13px;font-size:14px;font-weight:900;letter-spacing:.01em}
+.btn.ghost{background:#2c2248;border:2px solid var(--line);box-shadow:0 3px 0 rgba(0,0,0,.4);color:#e6dcff}
+.btn.ghost:disabled{opacity:.45;cursor:default}
+.btn.primary{background:linear-gradient(180deg,#8df07c,#3fc25c);border:2px solid #1c5a2c;box-shadow:0 4px 0 #1c5a2c;color:#0c2c13;font-size:15px}
+.btn.primary:active{box-shadow:0 2px 0 #1c5a2c;transform:translateY(2px)}
+.shop-hint{flex:1;min-width:140px;text-align:center;font-size:11px;font-weight:800;color:var(--muted)}
+.shop-hint b{color:var(--gold)}
+
+/* end */
+.end-panel{width:min(460px,94vw);text-align:center;padding:26px 22px}
+.end-title{font-size:clamp(28px,6vw,40px);font-weight:900;text-shadow:0 4px 0 rgba(0,0,0,.55);-webkit-text-stroke:2px var(--ink);paint-order:stroke fill}
+.end-title.win{color:var(--gold)}
+.end-title.lose{color:#ff6b78}
+.end-sub{font-size:13px;font-weight:800;color:var(--muted);margin-top:6px}
+.end-stats{margin-top:14px;display:grid;grid-template-columns:1fr 1fr;gap:7px;text-align:left}
+.end-stats .st{display:flex;justify-content:space-between;background:rgba(10,7,20,.55);border:2px solid #332957;border-radius:10px;padding:7px 10px;font-size:12px;font-weight:800}
+.end-stats .st b{color:var(--gold)}
+
+@media (max-width:520px){
+  #hud{padding-left:8px;padding-right:8px}
+  .stat{padding:2px 6px 2px 4px;gap:4px;border-radius:10px}
+  .stat .ico{font-size:12px}
+  .bar{width:82px;height:10px}
+  .bar.xp{width:56px;height:8px}
+  .stat .val{font-size:11px;min-width:26px}
+  #waveBadge{font-size:11px;letter-spacing:.05em;padding:1px 8px;white-space:nowrap}
+  #waveName{font-size:11.5px}
+  #goldBadge{font-size:13px;padding:3px 8px;gap:3px}
+  #muteBtn{width:32px;height:32px;font-size:14px;border-radius:10px}
+  #banner{top:22%}
+  .squad-line{padding:6px 8px}
+}
+@media (max-height:560px){
+  .title-panel{padding:16px 18px}.howto{display:none}
+}
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="스네이크 분대 전장"></canvas>
+
+<div id="hud">
+  <div class="hud-top">
+    <div class="hud-left">
+      <div class="stat hp"><span class="ico">❤️</span><div class="bar"><i id="hpFill"></i></div><span id="hpTxt" class="val">100</span></div>
+      <div class="stat xp"><span class="ico">✨</span><div class="bar xp"><i id="xpFill"></i></div><span id="lvTxt" class="val">Lv.1</span></div>
+    </div>
+    <div class="hud-center">
+      <div id="waveBadge">WAVE 1 / 3</div>
+      <div id="waveName">고블린 떼</div>
+    </div>
+    <div class="hud-right">
+      <div id="goldBadge"><span>🪙</span> <b id="goldTxt">0</b></div>
+      <button id="muteBtn" aria-label="음소거">🔊</button>
+    </div>
+  </div>
+  <div id="bossBar" class="hidden">
+    <div id="bossName">☠ 불주먹 용암 골렘</div>
+    <div class="bar boss"><i id="bossFill"></i></div>
+  </div>
+  <div id="squadStrip"></div>
+</div>
+
+<div id="banner" class="hidden"><div id="bannerTitle"></div><div id="bannerSub"></div></div>
+
+<div id="titleScreen" class="overlay">
+  <div class="panel title-panel">
+    <div class="logo">🐍 <span>스네이크 분대</span></div>
+    <div class="tagline">브로타토 × SNKRX 미니 프로토타입</div>
+    <ul class="howto">
+      <li><span class="em">🖱️</span><b>PC</b> — 마우스만 움직이면 선두가 따라와요 · <b>WASD / 방향키</b>도 가능</li>
+      <li><span class="em">📱</span><b>모바일</b> — 화면 아무 곳이나 <b>터치 드래그</b>로 가상 스틱 조종</li>
+      <li><span class="em">⚔️</span>용병들은 <b>자동 공격</b>! 보석을 끌어모아 골드를 모으세요</li>
+      <li><span class="em">🛒</span>웨이브 종료 후 상점에서 영입 · 같은 용병 3명 = <b>★★ 2성 승급</b></li>
+      <li><span class="em">☠️</span>총 3웨이브, 마지막은 <b>불주먹 용암 골렘</b> 보스전!</li>
+    </ul>
+    <button id="startBtn" class="big-btn">▶ 던전 입장</button>
+    <div class="foot-note">무료 미니 프로토타입 · 로그인/결제 없음</div>
+  </div>
+</div>
+
+<div id="shopScreen" class="overlay hidden">
+  <div class="panel shop-panel">
+    <div class="shop-head">
+      <div>
+        <div class="shop-title">🛒 웨이브 클리어! 상점</div>
+        <div id="shopSub" class="shop-sub"></div>
+      </div>
+      <div class="shop-gold">🪙 <b id="shopGold">0</b></div>
+    </div>
+    <div id="shopSquad" class="squad-line"></div>
+    <div id="shopOffers" class="offers"></div>
+    <div class="shop-foot">
+      <button id="rerollBtn" class="btn ghost">🎲 리롤 · 8🪙</button>
+      <div class="shop-hint">같은 용병 3명을 모으면 <b>★★ 2성</b> 자동 승급!</div>
+      <button id="nextWaveBtn" class="btn primary">다음 웨이브 ▶</button>
+    </div>
+  </div>
+</div>
+
+<div id="endScreen" class="overlay hidden">
+  <div class="panel end-panel">
+    <div id="endTitle" class="end-title win">🏆 던전 정복!</div>
+    <div id="endSub" class="end-sub"></div>
+    <div id="endStats" class="end-stats"></div>
+    <button id="retryBtn" class="big-btn">🔁 다시 도전</button>
+  </div>
+</div>
+
+<script src="js/snake-proto-frames.js?v=1"></script>
+<script src="js/snake-proto.js?v=1"></script>
+</body>
+</html>
