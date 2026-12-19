@@ -275,7 +275,7 @@ function damagePlayer(amount, srcX, srcY) {
   const st = playerStats();
   const dmg = Math.max(1, Math.round(amount * st.dmgTaken));
   P.hp -= dmg;
-  P.inv = 0.75;
+  P.inv = 0.85;
   P.hurtFlash = 0.3;
   G.bossNoHit = false;
   SFX.hurt();
@@ -306,10 +306,10 @@ function playerDie() {
 
 /* ═══════════════ 몬스터 ═══════════════ */
 const ENEMY_DEF = {
-  slime: { sprite: 'slime', hp: 26, speed: 26, dmg: 8, r: 7, gold: 2, xp: 1, big: false },
-  goblin: { sprite: 'goblin', hp: 40, speed: 42, dmg: 11, r: 7, gold: 3, xp: 1 },
-  skeleton: { sprite: 'skeleton', hp: 58, speed: 30, dmg: 13, r: 7, gold: 4, xp: 2 },
-  imp: { sprite: 'imp', hp: 34, speed: 36, dmg: 10, r: 6, gold: 4, xp: 2 }
+  slime: { sprite: 'slime', hp: 26, speed: 24, dmg: 6, r: 7, gold: 2, xp: 1, big: false },
+  goblin: { sprite: 'goblin', hp: 40, speed: 38, dmg: 8, r: 7, gold: 3, xp: 1 },
+  skeleton: { sprite: 'skeleton', hp: 58, speed: 27, dmg: 10, r: 7, gold: 4, xp: 2 },
+  imp: { sprite: 'imp', hp: 34, speed: 33, dmg: 7, r: 6, gold: 4, xp: 2 }
 };
 function spawnEnemy(type, x, y, elite) {
   const d = ENEMY_DEF[type];
@@ -412,7 +412,7 @@ function onEnemyDeath(e) {
   SFX.explode();
   const n = e.elite ? 3 : 1;
   for (let i = 0; i < n; i++) dropLoot(e.x + rand(-5, 5), e.y, 'coin', 1 + Math.floor(Math.random() * 2));
-  if (Math.random() < 0.1) dropLoot(e.x, e.y, 'heart', 1);
+  if (Math.random() < 0.15) dropLoot(e.x, e.y, 'heart', 1);
   if (Math.random() < 0.14) dropLoot(e.x, e.y, 'stone', 1);
   const dropChance = 0.2 + (e.elite ? 0.5 : 0) + (CH_DEF().id === 'hunter' ? 0.08 : 0);
   if (Math.random() < dropChance) dropItem(e.x, e.y, {});

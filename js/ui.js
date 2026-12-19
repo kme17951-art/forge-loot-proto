@@ -823,10 +823,10 @@ function drawDeath() {
   const pw = Math.min(W - 20, 220), ph = 104;
   const px = (W - pw) / 2, py = (H - ph) / 2;
   panel(px, py, pw, ph, { bg: 'rgba(14,8,12,0.96)', border: '#8a2a32' });
-  drawBmp(ctx, 'DEAD', W / 2, py + 10, 4, '#ff5a5a', '#200408');
-  txtC('마을로 귀환합니다 — 장비와 골드는 그대로', W / 2, py + 38, 5.5, '#d8c8d8', '600');
-  txtC('골드 ' + SAVE.gold.toLocaleString() + 'G · 장비 ' + SAVE.inv.length + '개', W / 2, py + 48, 6, '#ffd76a');
-  txtC('B' + G.floor + 'F 에서 ' + G.runStats.kills + ' 처치', W / 2, py + 58, 5, '#a89cc8', '600');
+  drawBmp(ctx, 'DEAD', W / 2, py + 9, 3, '#ff5a5a', '#200408');
+  txtC('마을로 귀환합니다 — 장비와 골드는 그대로', W / 2, py + 32, 5.5, '#d8c8d8', '600');
+  txtC('골드 ' + SAVE.gold.toLocaleString() + 'G · 장비 ' + SAVE.inv.length + '개', W / 2, py + 43, 6, '#ffd76a');
+  txtC('B' + G.floor + 'F 에서 ' + G.runStats.kills + ' 처치', W / 2, py + 53, 5, '#a89cc8', '600');
   btnUI('respawn', px + pw / 2 - 54, py + 70, 108, 18, '다시 도전', { size: 7, bg: '#3a1018', border: '#ff6a6a', col: '#ffd0d0' });
   btnUI('totitle', px + pw / 2 - 54, py + 90, 108, 12, '타이틀로', { size: 5.5 });
 }
@@ -836,7 +836,7 @@ function drawClear() {
   const pw = Math.min(W - 20, 240), ph = 122;
   const px = (W - pw) / 2, py = (H - ph) / 2;
   panel(px, py, pw, ph, { bg: 'rgba(16,12,24,0.97)', border: '#ffc63f' });
-  drawBmp(ctx, 'CLEAR', W / 2, py + 10, 4, '#ffd76a', '#2a1a08');
+  drawBmp(ctx, 'CLEAR', W / 2, py + 10, 3, '#ffd76a', '#2a1a08');
   txtC('용암 군주 격파 — 3층 정복!', W / 2, py + 36, 7, '#ffe9a0');
   txtC('무한 심연 모드가 해금되었습니다', W / 2, py + 48, 6, '#8ff7ff');
   txtC('층이 올라갈수록 보스는 강해집니다', W / 2, py + 58, 5, '#a89cc8', '600');
