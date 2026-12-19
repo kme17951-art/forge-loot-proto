@@ -99,7 +99,7 @@ def run(script_extra="", viewport=(1280, 800), frames=0):
     ctx.set_time_limit(60)
     ctx.eval(STUB)
     ctx.eval("window.innerWidth=%d; window.innerHeight=%d;" % viewport)
-    for f in ["js/audio.js", "js/sprites.js", "js/game.js", "js/actors.js", "js/ui.js"]:
+    for f in ["js/audio.js", "js/sprites.js", "js/data.js", "js/game.js", "js/ui.js"]:
         code = open(os.path.join(BASE, f), encoding="utf-8").read()
         try:
             ctx.eval(code)

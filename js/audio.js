@@ -8,11 +8,12 @@ const SFX = (() => {
       if (!AC) return;
       ac = new AC();
       master = ac.createGain();
-      master.gain.value = 0.34;
+      master.gain.value = 0.3;
       master.connect(ac.destination);
       if (ac.state === 'suspended') ac.resume();
     } catch (e) { ac = null; }
   }
+  let lastHit = 0;
   function tone(freq, dur, type, vol, slideTo, delay) {
     if (!ac || muted) return;
     try {
@@ -21,7 +22,7 @@ const SFX = (() => {
       o.type = type || 'square';
       o.frequency.setValueAtTime(freq, t0);
       if (slideTo) o.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), t0 + dur);
-      g.gain.setValueAtTime(vol == null ? 0.12 : vol, t0);
+      g.gain.setValueAtTime(vol == null ? 0.1 : vol, t0);
       g.gain.exponentialRampToValueAtTime(0.0008, t0 + dur);
       o.connect(g); g.connect(master);
       o.start(t0); o.stop(t0 + dur + 0.03);
@@ -31,7 +32,7 @@ const SFX = (() => {
     if (!ac || muted) return;
     try {
       if (!noiseBuf) {
-        noiseBuf = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.6), ac.sampleRate);
+        noiseBuf = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.5), ac.sampleRate);
         const d = noiseBuf.getChannelData(0);
         for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       }
@@ -40,7 +41,7 @@ const SFX = (() => {
       const f = ac.createBiquadFilter(); f.type = 'bandpass';
       f.frequency.value = freq || 1200; f.Q.value = q || 1;
       const g = ac.createGain();
-      g.gain.setValueAtTime(vol == null ? 0.25 : vol, t0);
+      g.gain.setValueAtTime(vol == null ? 0.2 : vol, t0);
       g.gain.exponentialRampToValueAtTime(0.0008, t0 + dur);
       s.connect(f); f.connect(g); g.connect(master);
       s.start(t0); s.stop(t0 + dur + 0.03);
@@ -50,36 +51,59 @@ const SFX = (() => {
     init,
     get muted() { return muted; },
     toggle() { muted = !muted; return muted; },
-    slash() { noise(0.09, 0.22, 1900, 0, 0.8); tone(520, 0.07, 'triangle', 0.07, 260); },
-    hit(heavy) { noise(0.07, heavy ? 0.4 : 0.26, heavy ? 420 : 720, 0, 1.4); tone(heavy ? 120 : 170, 0.09, 'square', 0.18, heavy ? 55 : 90); },
-    crit() { noise(0.08, 0.34, 900, 0, 2); tone(880, 0.06, 'square', 0.12, 1320); tone(1320, 0.09, 'square', 0.09, 660, 0.04); },
-    hurt() { tone(220, 0.16, 'sawtooth', 0.2, 80); noise(0.12, 0.18, 500); },
-    pickup() { tone(880, 0.05, 'square', 0.11); tone(1320, 0.09, 'square', 0.11, null, 0.05); },
-    coin() { tone(1175, 0.05, 'square', 0.085); tone(1568, 0.09, 'square', 0.085, null, 0.045); },
-    weapon(r) {
-      const base = 440 + r * 110;
-      tone(base, 0.07, 'triangle', 0.15); tone(base * 1.5, 0.1, 'triangle', 0.15, null, 0.07); tone(base * 2, 0.16, 'triangle', 0.11, null, 0.13);
-      if (r >= 4) for (let i = 0; i < 5; i++) tone(base * 2 * (1 + i * 0.12), 0.12, 'square', 0.06, null, 0.22 + i * 0.07);
+    hit(heavy) {
+      const now = performance.now();
+      if (now - lastHit < 45) return;   // 타격음 폭주 방지
+      lastHit = now;
+      noise(0.06, heavy ? 0.22 : 0.14, heavy ? 500 : 900, 0, 1.6);
+      tone(heavy ? 140 : 190, 0.06, 'square', 0.07, heavy ? 70 : 110);
     },
-    dash() { noise(0.12, 0.18, 900, 0, 0.7); tone(300, 0.1, 'triangle', 0.07, 520); },
-    fuse() { for (let i = 0; i < 3; i++) { noise(0.06, 0.34, 2500, i * 0.16, 3); tone(1800 + i * 160, 0.05, 'square', 0.09, 900, i * 0.16); } },
-    fuseWin(r) {
-      const b = 523;
-      [1, 1.26, 1.5, 2].forEach((m, i) => tone(b * m, 0.24, 'square', 0.12, null, 0.62 + i * 0.09));
-      noise(0.1, 0.32, 2800, 0.62, 3);
-      if (r >= 4) [1, 1.26, 1.5, 2, 2.52].forEach((m, i) => tone(b * m * 2, 0.2, 'triangle', 0.08, null, 0.98 + i * 0.07));
+    crit() { noise(0.07, 0.24, 1100, 0, 2); tone(880, 0.05, 'square', 0.09, 1320); },
+    shoot(kind) {
+      if (kind === 'fire') { noise(0.06, 0.12, 700, 0, 1); tone(300, 0.08, 'sawtooth', 0.05, 180); }
+      else if (kind === 'ice') { tone(1200, 0.07, 'triangle', 0.06, 700); }
+      else if (kind === 'holy') { tone(880, 0.08, 'triangle', 0.05, 1100); }
+      else { noise(0.04, 0.08, 2200, 0, 3); }
     },
-    equip() { noise(0.05, 0.26, 2200, 0, 3); tone(660, 0.06, 'square', 0.11, 880); },
-    sell() { tone(1046, 0.05, 'square', 0.09); tone(784, 0.09, 'square', 0.09, null, 0.06); tone(1046, 0.08, 'square', 0.08, null, 0.13); },
-    buy() { tone(660, 0.07, 'square', 0.11); tone(990, 0.1, 'square', 0.11, null, 0.07); },
-    deny() { tone(180, 0.13, 'square', 0.12, 110); },
-    bossRoar() { tone(95, 0.75, 'sawtooth', 0.26, 44); noise(0.6, 0.2, 160, 0, 0.6); },
-    slam() { noise(0.3, 0.44, 140, 0, 0.5); tone(70, 0.35, 'sine', 0.34, 35); },
-    explode() { noise(0.25, 0.38, 320, 0, 0.6); tone(110, 0.22, 'square', 0.16, 50); },
-    beam() { tone(160, 0.45, 'sawtooth', 0.13, 520); noise(0.4, 0.16, 600); },
-    victory() { [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, 0.3, 'square', 0.12, null, i * 0.14)); },
-    death() { [440, 330, 262, 196].forEach((f, i) => tone(f, 0.35, 'triangle', 0.15, null, i * 0.16)); },
-    chest() { noise(0.06, 0.26, 1500, 0, 2); tone(392, 0.07, 'square', 0.11); tone(523, 0.1, 'square', 0.11, null, 0.07); },
-    portal() { tone(220, 0.5, 'sine', 0.12, 880); tone(330, 0.5, 'triangle', 0.08, 1320, 0.05); }
+    death(boss) {
+      if (boss) { noise(0.5, 0.3, 180, 0, 0.6); tone(90, 0.6, 'sawtooth', 0.2, 40); }
+      else { noise(0.12, 0.14, 400, 0, 0.8); tone(180, 0.14, 'square', 0.07, 90); }
+    },
+    ult() {
+      tone(220, 0.5, 'sawtooth', 0.13, 880); noise(0.4, 0.18, 1200, 0.05, 2);
+    },
+    win() { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.16, 'square', 0.1, null, i * 0.08)); },
+    lose() { [392, 330, 262, 196].forEach((f, i) => tone(f, 0.22, 'triangle', 0.12, null, i * 0.12)); },
+    victory() { [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, 0.24, 'square', 0.11, null, i * 0.1)); },
+    fuse(great) {
+      noise(0.08, 0.24, 2200, 0, 3); tone(660, 0.1, 'square', 0.09, 330);
+      if (great) { [784, 988, 1318].forEach((f, i) => tone(f, 0.16, 'square', 0.1, null, 0.18 + i * 0.08)); }
+    },
+    ascend() {
+      [523, 659, 784, 1046, 1318, 1568].forEach((f, i) => tone(f, 0.3, 'triangle', 0.11, null, i * 0.1));
+      noise(0.5, 0.12, 2400, 0.2, 3);
+    },
+    weapon(rarity) {
+      const base = 520 + rarity * 90;
+      tone(base, 0.06, 'triangle', 0.1);
+      tone(base * 1.5, 0.09, 'triangle', 0.09, null, 0.06);
+      if (rarity >= 4) [1, 1.25, 1.5].forEach((m, i) => tone(base * m * 2, 0.12, 'square', 0.05, null, 0.16 + i * 0.07));
+    },
+    buy() { tone(660, 0.06, 'square', 0.09); tone(990, 0.09, 'square', 0.09, null, 0.06); },
+    sell() { tone(1046, 0.05, 'square', 0.08); tone(784, 0.08, 'square', 0.08, null, 0.05); },
+    equip() { noise(0.05, 0.2, 2400, 0, 3); tone(660, 0.06, 'square', 0.08, 880); },
+    deny() { tone(170, 0.12, 'square', 0.1, 100); },
+    tap() { tone(880, 0.03, 'square', 0.05); },
+    recruitCharge() {
+      [220, 277, 330, 415, 523].forEach((f, i) => tone(f, 0.28, 'triangle', 0.07, null, i * 0.16));
+      noise(0.9, 0.06, 2600, 0.1, 3);
+    },
+    recruitReveal(big) {
+      if (big) { [523, 659, 784, 1046, 1318, 1568].forEach((f, i) => tone(f, 0.3, 'square', 0.11, null, i * 0.09)); }
+      else { [523, 659, 784].forEach((f, i) => tone(f, 0.2, 'square', 0.09, null, i * 0.1)); }
+      noise(0.3, 0.16, 3000, 0, 3);
+    },
+    release() { tone(520, 0.14, 'triangle', 0.1, 200); noise(0.16, 0.1, 900, 0, 1); },
+    coin() { tone(1175, 0.04, 'square', 0.06); tone(1568, 0.07, 'square', 0.06, null, 0.035); }
   };
 })();

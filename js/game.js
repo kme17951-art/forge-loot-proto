@@ -1,19 +1,20 @@
 'use strict';
 /* ═══════════════════════════════════════════════════════════════
-   전설 대장장이 — 도트 2D 액션 파밍·합성·보스 토벌
-   코어: 캔버스·상태·입력·저장·던전·연출
+   코어 · 8:8 오토배틀 · 스테이지 방치 파밍 · 투기장
    ═══════════════════════════════════════════════════════════════ */
 const cv = document.getElementById('game');
 const ctx = cv.getContext('2d');
 
-const V = { w: 320, h: 200, scale: 3, cssW: 0, cssH: 0, dpr: 1 };
+const V = { w: 360, h: 240, scale: 3, cssW: 0, cssH: 0, dpr: 1 };
+const LAYOUT = { hud: 40, field: { x: 0, y: 40, w: 360, h: 150 }, bench: { x: 0, y: 190, w: 360, h: 50 }, portrait: true };
 
 function resize() {
   const cssW = Math.max(240, Math.floor(window.innerWidth));
   const cssH = Math.max(240, Math.floor(window.innerHeight));
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   V.cssW = cssW; V.cssH = cssH; V.dpr = dpr;
-  let s = Math.round(Math.min(cssW / 330, cssH / 190));
+  // 픽셀 배율: 화면이 작으면 낮게, 크면 높게 (정수배)
+  let s = Math.round(Math.min(cssW / 360, cssH / 300));
   s = Math.max(2, Math.min(5, s));
   V.scale = s;
   V.w = Math.floor(cssW / s);
@@ -24,38 +25,37 @@ function resize() {
   cv.style.height = cssH + 'px';
   ctx.setTransform(dpr * s, 0, 0, dpr * s, 0, 0);
   ctx.imageSmoothingEnabled = false;
-  if (typeof onResizeUI === 'function') onResizeUI();
+  computeLayout();
+  rescaleBattle();
+}
+function computeLayout() {
+  const W = V.w, H = V.h;
+  const hud = W < 260 ? 34 : 40;
+  const portrait = W < H * 1.25;
+  LAYOUT.portrait = portrait;
+  LAYOUT.hud = hud;
+  if (portrait) {
+    const benchH = Math.min(96, Math.max(64, Math.round(H * 0.24)));
+    LAYOUT.field = { x: 0, y: hud, w: W, h: H - hud - benchH };
+    LAYOUT.bench = { x: 0, y: H - benchH, w: W, h: benchH };
+  } else {
+    const benchW = Math.min(150, Math.max(96, Math.round(W * 0.27)));
+    LAYOUT.field = { x: 0, y: hud, w: W - benchW, h: H - hud };
+    LAYOUT.bench = { x: W - benchW, y: hud, w: benchW, h: H - hud };
+  }
 }
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', () => setTimeout(resize, 120));
 
-/* ───────── 등급 / 무기 / 접두사 ───────── */
-const RAR = [
-  { name: '일반', col: '#c3c9d6', dark: '#6b7280' },
-  { name: '고급', col: '#5fd36a', dark: '#2f7d3a' },
-  { name: '희귀', col: '#4f9dff', dark: '#2a5da8' },
-  { name: '영웅', col: '#b26bf0', dark: '#6a3a9a' },
-  { name: '전설', col: '#ffc63f', dark: '#a87716' },
-  { name: '신화', col: '#ff6a3d', dark: '#a83a18' }
-];
-const WEAPONS = [
-  { id: 'dagger', name: '단검', atk: 5, reach: 17, arc: 0.95, cd: 0.24, swing: 0.13 },
-  { id: 'sword', name: '한손검', atk: 8, reach: 21, arc: 1.25, cd: 0.31, swing: 0.16 },
-  { id: 'great', name: '대검', atk: 14, reach: 26, arc: 1.5, cd: 0.44, swing: 0.22 },
-  { id: 'axe', name: '도끼', atk: 12, reach: 22, arc: 1.35, cd: 0.38, swing: 0.2 },
-  { id: 'spear', name: '창', atk: 9, reach: 32, arc: 0.7, cd: 0.34, swing: 0.16 },
-  { id: 'hammer', name: '망치', atk: 15, reach: 24, arc: 1.4, cd: 0.46, swing: 0.24 }
-];
-const WP_BY_ID = {};
-WEAPONS.forEach(w => { WP_BY_ID[w.id] = w; });
-const PREFIX = ['불타는', '폭풍의', '광기의', '태초의', '심연의', '성스러운', '서릿발', '피의', '용암의', '별빛의'];
-
 /* ───────── 저장 ───────── */
-const SAVE_KEY = 'forge-loot-dot-v1';
+const SAVE_KEY = 'forge-loot-autobattle-v1';
 const defaultSave = () => ({
-  gold: 0, up: { hp: 0, atk: 0, spd: 0, crit: 0, magnet: 0 },
-  inv: [], equipped: null, char: 'smith',
-  asc: {}, best: 1, abyss: 0, potions: 0, discovered: {}, muted: false, runs: 0, bossKills: 0
+  gold: 120, inv: [], equip: {},
+  roster: { smith: 2, guardian: 1, wanderer: 1, moonElf: 0, saintess: 0, pyromancer: 0 },
+  team: ['smith', 'guardian', 'wanderer', 'moonElf', 'saintess', 'pyromancer'],
+  stage: 1, best: 1, asc: {}, rank: 0, wins: 0, losses: 0,
+  fusions: 0, muted: false, lastSeen: Date.now(), totalGold: 0, bossKills: 0,
+  arenaWins: 0, essence: 0, recruits: 0
 });
 let SAVE = defaultSave();
 function loadSave() {
@@ -63,468 +63,747 @@ function loadSave() {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return;
     const d = JSON.parse(raw);
-    if (d && typeof d === 'object') SAVE = Object.assign(defaultSave(), d, { up: Object.assign(defaultSave().up, d.up || {}) });
+    if (d && typeof d === 'object') {
+      SAVE = Object.assign(defaultSave(), d);
+      if (!Array.isArray(SAVE.team)) SAVE.team = defaultSave().team;
+      if (!SAVE.roster || typeof SAVE.roster !== 'object') SAVE.roster = defaultSave().roster;
+      SAVE.team = SAVE.team.filter(id => SAVE.roster[id] != null);
+      if (!Array.isArray(SAVE.inv)) SAVE.inv = [];
+      if (!SAVE.equip) SAVE.equip = {};
+    }
   } catch (e) { }
 }
 function writeSave() {
+  SAVE.lastSeen = Date.now();
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(SAVE)); } catch (e) { }
 }
 loadSave();
-if (typeof SFX !== 'undefined' && SAVE.muted) SFX.muted = true;
+UID = Math.max(1, SAVE.inv.reduce((m, i) => Math.max(m, i.uid || 0), 0) + 1);
 
 /* ───────── 상태 ───────── */
 const G = {
-  state: 'title',      // title | select | play | dead | clear
-  modal: null,         // forge | shop | char | help | pause
-  time: 0, dt: 0, frame: 0,
-  hitstop: 0, shake: 0, shakeX: 0, shakeY: 0,
-  flashWhite: 0, slowmo: 0,
-  floor: 1, theme: 0, abyss: 0,
-  kills: 0, floorKills: 0, needKills: 10,
-  boss: null, bossPending: false, bossDefeated: false, bossBarShow: 0,
-  chestsOpened: 0, bossNoHit: true, fusions: 0, fusionChain: 0,
-  portal: null, msg: null, msgT: 0,
-  enemies: [], pickups: [], parts: [], texts: [], bullets: [], hazards: [], chests: [], torches: [], props: [],
-  cam: { x: 0, y: 0 },
-  arena: { w: 700, h: 520 },
-  runStats: { kills: 0, gold: 0, damage: 0, chests: 0, startFusions: 0 },
-  spawnT: 0, waveT: 0,
-  tutorial: 0
+  screen: 'battle',      // battle | roster | forge | arena
+  modal: null,           // equip | item | help | result | reset
+  speed: 1, auto: true,
+  t: 0, msg: null, msgT: 0,
+  battle: null, stage: 1, mode: 'stage', vs: null,
+  drops: [], toast: [], shake: 0,
+  teamOpen: false, selectedChar: null, forgeSel: [], forgeResult: null,
+  arenaOpp: 0, arenaResult: null, introT: 0, lastWinner: null,
+  awayGold: 0, bossFlash: 0,
+  paused: false
 };
-
-function msg(text, col, sub) { G.msg = { text, sub: sub || '', col: col || '#ffd76a' }; G.msgT = 2.6; }
+function msg(text, col, sub) { G.msg = { text, col: col || '#ffd76a', sub: sub || '' }; G.msgT = 2.8; }
 
 /* ───────── 입력 ───────── */
-const K = {};
-const IN = {
-  mx: 0, my: 0, moving: false,
-  pointer: { x: 0, y: 0, down: false, id: null },
-  joy: { active: false, id: null, ox: 0, oy: 0, x: 0, y: 0, dx: 0, dy: 0 },
-  btn: { attack: false, dash: false, attackT: 0, dashT: 0 },
-  touchMode: false,
-  hoverId: null
-};
-window.addEventListener('keydown', e => {
-  const k = e.key.toLowerCase();
-  K[k] = true;
-  if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'shift'].includes(e.key.toLowerCase()) || e.code === 'Space') e.preventDefault();
-  if (k === 'escape') handleEscape();
-  if (k === ' ') { IN.btn.attackT = 0.12; }
-  if (k === 'shift') { IN.btn.dashT = 0.12; }
-  if (k === 'm') { const m = SFX.toggle(); SAVE.muted = m; writeSave(); msg(m ? '소리 꺼짐' : '소리 켜짐', '#9fd0ff'); }
-  if (SFX) SFX.init();
-});
-window.addEventListener('keyup', e => { K[e.key.toLowerCase()] = false; });
-window.addEventListener('blur', () => { for (const k in K) K[k] = false; });
-
-let uiHot = [];          // 현재 프레임 UI 히트 영역
-let uiHotPrev = [];      // 클릭 판정용 이전 프레임 영역
+const IN = { x: 0, y: 0, down: false, hot: [], hotPrev: [], hover: null, touch: false };
 function toLogical(cx, cy) {
   const r = cv.getBoundingClientRect();
   return { x: (cx - r.left) / V.scale, y: (cy - r.top) / V.scale };
 }
 function hitUI(x, y) {
-  for (let i = uiHotPrev.length - 1; i >= 0; i--) {
-    const b = uiHotPrev[i];
+  for (let i = IN.hotPrev.length - 1; i >= 0; i--) {
+    const b = IN.hotPrev[i];
     if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return b;
   }
   return null;
 }
-function uiClick(b) {
-  if (!b || b.disabled) { if (SFX) SFX.deny(); return; }
-  if (SFX) SFX.init();
-  if (typeof onUIClick === 'function') onUIClick(b);
-}
-
-function pointerDown(e) {
-  if (SFX) SFX.init();
+cv.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if (typeof SFX !== 'undefined') SFX.init();
+  IN.touch = e.pointerType === 'touch';
   const p = toLogical(e.clientX, e.clientY);
   const b = hitUI(p.x, p.y);
-  if (b) { uiClick(b); return; }
-  if (G.state !== 'play') return;
-  if (G.modal) return;
-  // 조이스틱 영역: 화면 좌측 절반 + 아래쪽 3/4
-  const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
-  if (isTouch && p.x < V.w * 0.55 && p.y > V.h * 0.25) {
-    IN.joy.active = true; IN.joy.id = e.pointerId; IN.joy.ox = p.x; IN.joy.oy = p.y;
-    IN.joy.x = p.x; IN.joy.y = p.y; IN.joy.dx = 0; IN.joy.dy = 0;
-    IN.touchMode = true;
-    IN.pointer.down = true; IN.pointer.x = p.x; IN.pointer.y = p.y;
-  } else {
-    // 우측/기타: 공격 방향 조준 + 공격 (마우스 포함)
-    IN.mx = p.x; IN.my = p.y; IN.moving = true;
-    if (typeof P !== 'undefined' && G.player) {
-      const dx = p.x - (P.x - G.cam.x), dy = p.y - (P.y - G.cam.y);
-      if (Math.hypot(dx, dy) > 6) {
-        P.dirX = dx; P.dirY = dy;
-        if (Math.abs(dx) > Math.abs(dy)) P.dir = 'right';
-        else P.dir = 'down';
-        P.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
-      }
-    }
-    IN.btn.attackT = Math.max(IN.btn.attackT, 0.12);
-    IN.pointer.down = true; IN.pointer.id = e.pointerId;
-  }
-}
-function pointerMove(e) {
+  if (b) { onUIClick(b); return; }
+  onFieldClick(p);
+});
+cv.addEventListener('pointermove', e => {
   const p = toLogical(e.clientX, e.clientY);
-  IN.pointer.x = p.x; IN.pointer.y = p.y;
-  if (IN.joy.active && e.pointerId === IN.joy.id) {
-    let dx = p.x - IN.joy.ox, dy = p.y - IN.joy.oy;
-    const d = Math.hypot(dx, dy), max = 26;
-    if (d > max) { dx = dx / d * max; dy = dy / d * max; }
-    IN.joy.x = IN.joy.ox + dx; IN.joy.y = IN.joy.oy + dy;
-    const m = Math.hypot(dx, dy);
-    IN.joy.dx = m > 3 ? dx / m * Math.min(1, m / max) : 0;
-    IN.joy.dy = m > 3 ? dy / m * Math.min(1, m / max) : 0;
-  } else if (IN.pointer.down) {
-    IN.mx = p.x; IN.my = p.y; IN.moving = true;
-  }
-}
-function pointerUp(e) {
-  if (IN.joy.active && e.pointerId === IN.joy.id) {
-    IN.joy.active = false; IN.joy.id = null; IN.joy.dx = 0; IN.joy.dy = 0;
-    IN.pointer.down = false;
-  } else if (e.pointerId === IN.pointer.id) {
-    IN.pointer.down = false; IN.pointer.id = null;
-  }
-}
-cv.addEventListener('pointerdown', e => { e.preventDefault(); pointerDown(e); });
-cv.addEventListener('pointermove', e => { pointerMove(e); });
-window.addEventListener('pointerup', e => pointerUp(e));
-window.addEventListener('pointercancel', e => pointerUp(e));
+  IN.x = p.x; IN.y = p.y;
+  const b = hitUI(p.x, p.y);
+  IN.hover = b ? b.id : null;
+  if (b && b.id === 'charSlot') IN.hoverChar = b.data;
+});
+cv.addEventListener('pointerup', e => { IN.down = false; });
 cv.addEventListener('contextmenu', e => e.preventDefault());
+window.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (k === ' ') { e.preventDefault(); toggleSpeed(); }
+  if (k === 'escape') { if (G.modal) G.modal = null; }
+  if (k === 'm') { const m = SFX.toggle(); SAVE.muted = m; writeSave(); msg(m ? '소리 꺼짐' : '소리 켜짐', '#9fd0ff'); }
+  if (SFX) SFX.init();
+});
 
-function handleEscape() {
-  if (G.modal) { G.modal = null; return; }
-  if (G.state === 'play') G.modal = 'pause';
-}
-
-/* ───────── 수학/연출 헬퍼 ───────── */
+/* ───────── 유틸 ───────── */
 const rand = (a, b) => a + Math.random() * (b - a);
 const randi = (a, b) => Math.floor(rand(a, b + 1));
 const pick = arr => arr[Math.floor(Math.random() * arr.length)];
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const lerp = (a, b, t) => a + (b - a) * t;
-const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-function angDiff(a, b) { let d = (a - b) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; }
+const hexA = (hex, a) => {
+  const n = parseInt(hex.slice(1), 16);
+  return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+};
 
-function shake(amount) { G.shake = Math.min(9, G.shake + amount); }
-function hitstop(t) { G.hitstop = Math.max(G.hitstop, t); }
+/* ═════════ 시너지 ═════════ */
+function teamTags(team) {
+  const counts = {};
+  for (const id of team) {
+    const c = CH_BY_ID[id];
+    if (!c) continue;
+    counts[c.tag] = (counts[c.tag] || 0) + 1;
+  }
+  return counts;
+}
+function synergyBonus(team) {
+  const counts = teamTags(team);
+  const out = {
+    dmgTaken: 1, atk: 1, atkSpeed: 1, magic: 1, ranged: 1, heal: 1, crit: 0, maxHp: 1, gear: 1, active: []
+  };
+  for (const tag in counts) {
+    const n = counts[tag], def = TAGS[tag];
+    if (!def) continue;
+    const t2 = n >= def.tiers[0];
+    const t4 = def.tiers[1] && n >= def.tiers[1];
+    if (t2) out.active.push({ tag, tier: 1, n });
+    if (t4) out.active.push({ tag, tier: 2, n });
+    switch (tag) {
+      case '수호': if (t4) { out.dmgTaken *= 0.84; out.maxHp *= 1.1; } else if (t2) out.dmgTaken *= 0.92; break;
+      case '검사': if (t4) { out.atkSpeed *= 1.22; out.atk *= 1.1; } else if (t2) out.atkSpeed *= 1.1; break;
+      case '마법': if (t4) out.magic = 1.45; else if (t2) out.magic = 1.2; break;
+      case '궁수': if (t4) out.ranged = 1.35; else if (t2) out.ranged = 1.15; break;
+      case '성역': if (t2) { out.dmgTaken *= 0.94; out.heal *= 1.2; } break;
+      case '그림자': if (t2) out.crit += 0.12; break;
+      case '사제': if (t2) out.heal *= 1.3; break;
+      case '대장장이': if (t2) out.gear *= 1.12; break;
+    }
+  }
+  return out;
+}
 
-function spark(x, y, n, col, spd, life) {
-  for (let i = 0; i < n; i++) {
-    const a = rand(0, Math.PI * 2), s = rand(spd * 0.4, spd);
-    G.parts.push({
-      x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - rand(0, 20),
-      life: life || rand(0.2, 0.45), max: life || 0.45, col, size: rand(1, 2.4), grav: 120, kind: 'spark'
+/* ═════════ 영혼 공명석 · 영입/방출 ═════════ */
+function gradeOf(charId) {
+  const g = SAVE.roster[charId];
+  return g == null ? null : clamp(g, 0, 7);
+}
+function gradeMul(charId) {
+  const g = gradeOf(charId);
+  return g == null ? 1 : GRADES[g].mul;
+}
+function recruitCost() {
+  const n = Object.keys(SAVE.roster).length;
+  return Math.round(260 + n * 55 + SAVE.stage * 12);
+}
+function canRecruit() {
+  return SAVE.gold >= recruitCost();
+}
+function startRecruit(charId) {
+  if (SAVE.roster[charId] != null) { msg('이미 영입한 캐릭터', '#ff9a9a', '방출 후 다시 측정할 수 있습니다'); SFX.deny(); return false; }
+  const cost = recruitCost();
+  if (SAVE.gold < cost) { msg('골드 부족', '#ff9a9a', '필요 ' + cost + 'G'); SFX.deny(); return false; }
+  SAVE.gold -= cost;
+  SAVE.recruits++;
+  writeSave();
+  G.measure = { charId, t: 0, phase: 'charge', grade: -1, cost, done: false };
+  G.screen = 'battle';
+  SFX.recruitCharge && SFX.recruitCharge();
+  return true;
+}
+function finishMeasure() {
+  const m = G.measure;
+  if (!m) return;
+  const g = rollGrade();
+  m.grade = g;
+  m.phase = 'reveal';
+  m.t = 0;
+  SAVE.roster[m.charId] = g;
+  if (SAVE.team.length < 8) SAVE.team.push(m.charId);
+  writeSave();
+  SFX.recruitReveal && SFX.recruitReveal(g >= 4);
+}
+function releaseChar(charId) {
+  const g = gradeOf(charId);
+  if (g == null) return 0;
+  const essence = 6 + g * 5 + (SAVE.asc[charId] ? 6 : 0);
+  SAVE.essence += essence;
+  const gold = Math.round(itemPrice({ rarity: g, awaken: false }) * 0.4);
+  SAVE.gold += gold;
+  delete SAVE.roster[charId];
+  const i = SAVE.team.indexOf(charId);
+  if (i >= 0) SAVE.team.splice(i, 1);
+  delete SAVE.equip[charId];
+  writeSave();
+  SFX.release && SFX.release();
+  msg('방출 완료', '#d38bff', '공명 정수 +' + essence + ' · ' + gold + 'G');
+  return essence;
+}
+function gradeUp(charId, steps) {
+  const g = gradeOf(charId);
+  if (g == null) return;
+  SAVE.roster[charId] = clamp(g + steps, 0, 7);
+}
+
+/* ═════════ 유닛 생성 ═════════ */
+function equippedItem(charId) {
+  let uid = SAVE.equip[charId];
+  if (uid == null) return null;
+  const n = parseInt(uid);
+  return SAVE.inv.find(i => i.uid === n) || null;
+}
+function equipWeaponFor(charId) {
+  const c = CH_BY_ID[charId];
+  const it = equippedItem(charId);
+  if (!it || !c) return 0;
+  const match = it.type === c.weapon;
+  return Math.round(it.atk * (match ? 1.25 : 0.85));
+}
+
+function makeAllyUnit(charId, slotIndex, syn) {
+  const c = CH_BY_ID[charId];
+  if (!c) return null;
+  const asc = !!SAVE.asc[charId];
+  const gm = gradeMul(charId);
+  const gear = equipWeaponFor(charId) * syn.gear * gm;
+  const magicMul = c.range > 40 ? syn.magic : 1;
+  const rangedMul = c.range > 40 ? syn.ranged : 1;
+  let maxHp = Math.round(c.hp * syn.maxHp * gm * (asc ? 1.08 : 1));
+  let atk = Math.round((c.atk * gm + gear) * syn.atk * magicMul * (asc ? 1.1 : 1));
+  return {
+    side: 'ally', charId, key: charId + (asc ? '_asc' : ''),
+    name: c.name, tag: c.tag, role: c.role,
+    slot: slotIndex,
+    x: 0, y: 0, tx: 0, ty: 0,
+    hp: maxHp, maxHp, atk,
+    range: c.range, cd: c.cd / (syn.atkSpeed * (asc && charId === 'hunter' ? 1.25 : 1) * (charId === 'wanderer' ? 1.2 : 1)),
+    atkCd: rand(0, 0.5), speed: c.speed * (c.range > 40 ? 0.8 : 1),
+    row: c.row, ranged: c.range > 40,
+    hitFlash: 0, dead: false, deadT: 0, dir: 1, t: rand(0, 3), bob: rand(0, 6),
+    slowT: 0, stunT: 0, ultT: 0, ultMax: 11,
+    crit: 0.06 + (charId === 'hunter' ? 0.19 : 0) + syn.crit,
+    asc, dmgTakenMul: (charId === 'guardian' ? 0.8 : 1) * (asc && charId === 'paladin' ? 0.88 : 1) * syn.dmgTaken,
+    size: 18, isBoss: false, syn
+  };
+}
+function makeEnemyUnit(key, kind, info, slotIndex, isBoss) {
+  if (isBoss) {
+    const b = info.boss;
+    return {
+      side: 'enemy', key: b.sprite, name: b.name, isBoss: true,
+      x: 0, y: 0, hp: Math.round(b.hp * (1 + (info.stage - 5) * 0.12)), maxHp: Math.round(b.hp * (1 + (info.stage - 5) * 0.12)),
+      atk: Math.round(b.atk * (1 + (info.stage - 5) * 0.1)), range: b.range, cd: b.cd, atkCd: 1.2,
+      speed: b.speed, row: 'front', ranged: false, hitFlash: 0, dead: false, deadT: 0,
+      dir: -1, t: rand(0, 3), bob: rand(0, 6), slowT: 0, stunT: 0, ultT: 0, ultMax: 999,
+      crit: 0.05, dmgTakenMul: 1, size: 42, slot: slotIndex, color: b.color
+    };
+  }
+  const d = ENEMY_DEF[key] || ENEMY_DEF.slime;
+  const hp = Math.round(d.hp * info.scale);
+  return {
+    side: 'enemy', key: d.sprite, name: d.name, isBoss: false,
+    x: 0, y: 0, hp, maxHp: hp, atk: Math.round(d.atk * info.scale * 0.85),
+    range: d.range, cd: d.cd, atkCd: rand(0.3, 1.2), speed: d.speed,
+    row: d.row, ranged: !!d.ranged, hitFlash: 0, dead: false, deadT: 0,
+    dir: -1, t: rand(0, 3), bob: rand(0, 6), slowT: 0, stunT: 0, ultT: 0, ultMax: 999,
+    crit: 0.05, dmgTakenMul: 1, size: 17, slot: slotIndex
+  };
+}
+
+/* ═════════ 전투 생성 ═════════ */
+function startBattle(mode, opts) {
+  opts = opts || {};
+  const syn = synergyBonus(SAVE.team.filter(id => CH_BY_ID[id]));
+  const b = {
+    mode, t: 0, over: false, result: null, units: [], projectiles: [], fx: [], texts: [], gained: 0, itemsGained: 0,
+    stage: G.stage, syn, info: null, spawnT: 0, wave: 0, introT: 0, vsName: ''
+  };
+  G.battle = b;
+  const field = LAYOUT.field;
+  if (mode === 'stage') {
+    const info = stageInfo(G.stage);
+    b.info = info;
+    // 아군 8
+    const team = SAVE.team.filter(id => CH_BY_ID[id]).slice(0, 8);
+    team.forEach((id, i) => {
+      const u = makeAllyUnit(id, i, syn);
+      if (u) { b.units.push(u); placeUnit(u, i, field); }
+    });
+    // 적
+    let idx = 0;
+    if (info.boss) {
+      const boss = makeEnemyUnit(null, 'boss', info, 0, true);
+      b.units.push(boss); placeUnit(boss, 0, field, true);
+      idx = 1;
+    }
+    info.list.forEach((t, i) => {
+      const e = makeEnemyUnit(t, 'enemy', info, idx + i, false);
+      b.units.push(e); placeUnit(e, idx + i, field);
+    });
+  } else {
+    // 투기장: 고스트 덱
+    const opp = GHOST_DECKS[G.arenaOpp % GHOST_DECKS.length];
+    b.vsName = opp.name;
+    const team = SAVE.team.filter(id => CH_BY_ID[id]).slice(0, 8);
+    team.forEach((id, i) => {
+      const u = makeAllyUnit(id, i, syn);
+      if (u) { b.units.push(u); placeUnit(u, i, field); }
+    });
+    const syn2 = synergyBonus(opp.deck);
+    opp.deck.slice(0, 8).forEach((id, i) => {
+      const u = makeAllyUnit(id, i, syn2);
+      if (u) {
+        u.side = 'enemy'; u.dir = -1;
+        const pw = opp.power;
+        u.maxHp = Math.round(u.maxHp * pw); u.hp = u.maxHp;
+        u.atk = Math.round(u.atk * pw);
+        b.units.push(u); placeUnit(u, i, field);
+      }
     });
   }
+  b.introT = 1.1;
+  layoutUnits();
+  return b;
 }
-function ring(x, y, col, r0, r1, life, w) {
-  G.parts.push({ x, y, col, r0: r0 || 2, r1: r1 || 24, life: life || 0.3, max: life || 0.3, kind: 'ring', w: w || 1.4 });
+function slotPos(side, slotIndex, field, isBoss) {
+  const isFront = slotIndex < 4;
+  const col = isFront ? 0 : 1;
+  const rowIdx = slotIndex % 4;
+  let fx, fy;
+  if (side === 'ally') fx = col === 0 ? 0.34 : 0.20;
+  else fx = col === 0 ? 0.66 : 0.80;
+  if (isBoss) { fx = 0.74; fy = 0.5; }
+  else fy = [0.20, 0.40, 0.62, 0.82][rowIdx];
+  return { x: field.x + field.w * fx, y: field.y + field.h * fy };
 }
-function dmgText(x, y, val, col, crit) {
-  G.texts.push({ x, y, val: String(val), col: col || '#ffffff', life: crit ? 0.85 : 0.65, max: crit ? 0.85 : 0.65, vy: crit ? -46 : -34, crit: !!crit, sc: crit ? 2 : 1 });
+function placeUnit(u, slotIndex, field, isBoss) {
+  const p = slotPos(u.side, slotIndex, field, isBoss);
+  u.x = p.x; u.y = p.y;
+  u.homeX = p.x; u.homeY = p.y;
 }
-
-/* ───────── 던전 타일 생성 ───────── */
-const TILE = 16;
-let tileSets = [];
-const THEMES = [
-  { name: '지하 감옥', floor: ['#2a2f3d', '#252a37', '#303646', '#1f232e'], grout: '#161a23', top: '#3b4254', edge: '#4d5568', wall: ['#1a1e28', '#222734', '#2b3140'], torch: 'flameTorch', fog: '#0a0c14', amb: '#1a1d2a' },
-  { name: '망자의 성소', floor: ['#232b34', '#1e252d', '#2a3340', '#1a2028'], grout: '#12171d', top: '#2f3a47', edge: '#42505f', wall: ['#141b24', '#1b2430', '#243040'], torch: 'flameBlue', fog: '#070b12', amb: '#121822' },
-  { name: '용암 심연', floor: ['#2e1e1a', '#281a17', '#372420', '#221614'], grout: '#170e0c', top: '#432a24', edge: '#5a382e', wall: ['#1c1210', '#251714', '#31201b'], torch: 'flameLava', fog: '#14070a', amb: '#2a1210' }
-];
-function hash2(x, y, s) {
-  let h = x * 374761393 + y * 668265263 + s * 2147483647;
-  h = (h ^ (h >> 13)) * 1274126177;
-  return ((h ^ (h >> 16)) >>> 0) / 4294967295;
-}
-function buildTiles() {
-  tileSets = THEMES.map((th, ti) => {
-    const floors = [], walls = [], wallsTop = [];
-    for (let v = 0; v < 4; v++) {
-      const c = _cv(TILE, TILE), x = c.getContext('2d');
-      x.fillStyle = th.floor[v % th.floor.length];
-      x.fillRect(0, 0, TILE, TILE);
-      // 벽돌 그라우트
-      x.fillStyle = th.grout;
-      x.fillRect(0, 0, TILE, 1); x.fillRect(0, 8, TILE, 1);
-      x.fillRect(0, 0, 1, TILE); x.fillRect(8, 0, 1, 8); x.fillRect(4, 8, 1, 8);
-      // 돌 이음새 점
-      for (let i = 0; i < 22; i++) {
-        const px0 = Math.floor(hash2(i, v, ti + 1) * TILE), py0 = Math.floor(hash2(i, v, ti + 9) * TILE);
-        const shade = hash2(i, v, ti + 3);
-        x.fillStyle = shade > 0.6 ? th.top : th.grout;
-        x.globalAlpha = 0.32 + shade * 0.3;
-        x.fillRect(px0, py0, 1, 1);
-      }
-      x.globalAlpha = 1;
-      // 균열
-      if (v === 3) { x.fillStyle = th.grout; x.fillRect(10, 2, 1, 4); x.fillRect(11, 6, 1, 3); x.fillRect(3, 11, 3, 1); }
-      floors.push(c);
-    }
-    for (let v = 0; v < 2; v++) {
-      const c = _cv(TILE, TILE + 8), x = c.getContext('2d');
-      x.fillStyle = th.wall[v];
-      x.fillRect(0, 0, TILE, TILE + 8);
-      x.fillStyle = th.edge;
-      x.fillRect(0, TILE - 2, TILE, 2);
-      x.fillStyle = th.top;
-      x.fillRect(0, 0, TILE, 2);
-      x.fillStyle = th.grout;
-      x.fillRect(0, 8, TILE, 1); x.fillRect(8, 0, 1, 8); x.fillRect(4, 8, 1, TILE - 8);
-      for (let i = 0; i < 12; i++) {
-        const px0 = Math.floor(hash2(i, v, ti + 21) * TILE), py0 = Math.floor(hash2(i, v, ti + 31) * TILE);
-        x.globalAlpha = 0.25; x.fillStyle = th.edge; x.fillRect(px0, py0, 1, 1); x.globalAlpha = 1;
-      }
-      walls.push(c);
-    }
-    return { floors, walls, theme: th };
-  });
-}
-buildTiles();
-
-/* ───────── 원정(던전) 생성 ───────── */
-function arenaLayout(floor) {
-  const w = 560 + Math.min(4, floor - 1) * 50;
-  const h = 430 + Math.min(4, floor - 1) * 34;
-  return { w, h };
-}
-function buildFloor(floor) {
-  G.floor = floor;
-  G.theme = ((floor - 1) % 3);
-  const al = arenaLayout(floor);
-  G.arena = al;
-  G.props = [];
-  G.torches = [];
-  G.chests = [];
-  G.pickups = [];
-  G.enemies = [];
-  G.parts = [];
-  G.texts = [];
-  G.bullets = [];
-  G.hazards = [];
-  G.portal = null;
-  G.boss = null;
-  G.bossDefeated = false;
-  G.floorKills = 0;
-  G.needKills = 8 + floor * 2;
-  G.chestsOpened = 0;
-  G.bossNoHit = true;
-  G.spawnT = 0.6;
-  G.waveT = 0;
-
-  // 바닥 장식 (해골/뼈/자갈/균열/이끼)
-  G.decor = [];
-  const decorN = 62 + G.floor * 6;
-  for (let i = 0; i < decorN; i++) {
-    const x = 26 + Math.random() * (al.w - 52), y = 30 + Math.random() * (al.h - 56);
-    G.decor.push({ x, y, kind: pick(['bones', 'bones', 'pebble', 'pebble', 'crack', 'crack', 'skull', 'moss', 'rubble']), flip: Math.random() < 0.5, t: Math.random() * 6 });
-  }
-  // 기둥 배치 (충돌)
-  const cols = Math.floor(al.w / 190), rows = Math.floor(al.h / 150);
-  for (let i = 1; i <= cols; i++) for (let j = 1; j <= rows; j++) {
-    const x = i * (al.w / (cols + 1)), y = j * (al.h / (rows + 1));
-    if (Math.hypot(x - al.w / 2, y - al.h / 2) < 90) continue;
-    if (Math.random() < 0.9) G.props.push({ x, y, kind: Math.random() < 0.55 ? 'pillar' : 'brazier', r: 7 });
-  }
-  // 벽 횃불
-  const torchN = 8 + floor * 2;
-  for (let i = 0; i < torchN; i++) {
-    const t = Math.random();
-    let x, y;
-    if (t < 0.5) { x = 40 + Math.random() * (al.w - 80); y = 12; }
-    else if (t < 0.75) { x = 40 + Math.random() * (al.w - 80); y = al.h - 12; }
-    else { y = 40 + Math.random() * (al.h - 80); x = (Math.random() < 0.5 ? 10 : al.w - 10); }
-    G.torches.push({ x, y, t: Math.random() * 3 });
-  }
-  // 보물상자 2~3개
-  const cn = 3 + (Math.random() < 0.45 ? 1 : 0);
-  for (let i = 0; i < cn; i++) {
-    let x, y, ok = false, tries = 0;
-    while (!ok && tries++ < 40) {
-      x = 70 + Math.random() * (al.w - 140); y = 80 + Math.random() * (al.h - 160);
-      ok = Math.hypot(x - al.w / 2, y - al.h / 2) > 120 && !G.props.some(p => Math.hypot(p.x - x, p.y - y) < 40);
-    }
-    G.chests.push({ x, y, open: false, t: 0, glow: Math.random() * 6, bossDrop: false });
-  }
-  G.player.x = al.w / 2;
-  G.player.y = al.h / 2 + 40;
-  G.cam.x = G.player.x - V.w / 2;
-  G.cam.y = G.player.y - V.h / 2;
-  spawnWave(3 + floor);
-}
-function spawnWave(n) {
-  const mix = enemyMix(G.floor);
-  for (let i = 0; i < n; i++) {
-    const type = pick(mix);
-    const side = randi(0, 3);
-    let x, y;
-    const al = G.arena;
-    if (side === 0) { x = rand(50, al.w - 50); y = rand(50, 60); }
-    else if (side === 1) { x = rand(50, al.w - 50); y = rand(al.h - 60, al.h - 50); }
-    else if (side === 2) { x = rand(40, 50); y = rand(50, al.h - 50); }
-    else { x = rand(al.w - 50, al.w - 40); y = rand(50, al.h - 50); }
-    if (Math.hypot(x - G.player.x, y - G.player.y) < 90) { x = al.w - x; y = al.h - y; }
-    spawnEnemy(type, x, y);
+function layoutUnits() {
+  if (!G.battle) return;
+  const field = LAYOUT.field;
+  for (const u of G.battle.units) {
+    const p = slotPos(u.side, u.slot, field, u.isBoss);
+    if (u.dead) { u.x = p.x; u.y = p.y; continue; }
+    if (u.homeX == null) { u.x = p.x; u.y = p.y; }
+    u.homeX = p.x; u.homeY = p.y;
   }
 }
-function enemyMix(floor) {
-  const f = ((floor - 1) % 3) + 1;
-  if (f === 1) return ['slime', 'slime', 'goblin', 'goblin', 'skeleton'];
-  if (f === 2) return ['skeleton', 'skeleton', 'goblin', 'imp', 'slime'];
-  return ['imp', 'imp', 'skeleton', 'goblin', 'imp', 'slime'];
-}
-function openChestAt() {
-  let opened = 0;
-  for (const c of G.chests) {
-    if (!c.open && Math.hypot(c.x - G.player.x, c.y - G.player.y) < 22) {
-      c.open = true; c.t = 0; opened++;
-      G.chestsOpened++; G.runStats.chests++;
-      SFX.chest();
-      ring(c.x, c.y - 4, '#ffd76a', 2, 30, 0.45, 2);
-      spark(c.x, c.y - 6, 16, '#ffd76a', 70, 0.5);
-      const n = c.bossDrop ? 3 : (1 + (Math.random() < 0.4 ? 1 : 0));
-      for (let i = 0; i < n; i++) dropItem(c.x, c.y - 4, { weaponOnly: false });
-      for (let i = 0; i < 4; i++) dropLoot(c.x + rand(-8, 8), c.y, 'coin', 1);
-      if (Math.random() < 0.4) dropLoot(c.x, c.y, 'heart', 1);
-      dmgText(c.x, c.y - 20, '+' + n + ' ITEM', '#ffd76a');
-      if (typeof checkAscend === 'function') checkAscend('chest');
+function rescaleBattle() {
+  if (!G.battle) return;
+  const field = LAYOUT.field;
+  for (const u of G.battle.units) {
+    const p = slotPos(u.side, u.slot, field, u.isBoss);
+    if (u.homeX == null) { u.x = p.x; u.y = p.y; }
+    else {
+      const dx = u.x - u.homeX, dy = u.y - u.homeY;
+      u.homeX = p.x; u.homeY = p.y;
+      u.x = p.x + dx; u.y = p.y + dy;
     }
   }
-  if (opened === 0) { /* 안내 */ }
 }
 
-/* ───────── 보스 ───────── */
-const BOSSES = {
-  kingSlime: {
-    name: '킹 슬라임', sprite: 'kingSlime', hp: 340, size: 34, speed: 22, dmg: 14, gold: 90,
-    title: '슬라임 군단의 왕', color: '#5cc95c'
-  },
-  skelCap: {
-    name: '해골 대장', sprite: 'skelCap', hp: 520, size: 34, speed: 30, dmg: 18, gold: 140,
-    title: '망자의 성소를 지키는 자', color: '#8ff7ff'
-  },
-  lavaLord: {
-    name: '용암 군주', sprite: 'lavaLord', hp: 760, size: 38, speed: 24, dmg: 22, gold: 210,
-    title: '심연의 화신', color: '#ff7a2a'
+/* ═════════ 전투 업데이트 ═════════ */
+function aliveOf(b, side) { return b.units.filter(u => u.side === side && !u.dead); }
+function chooseTarget(b, u) {
+  const foes = aliveOf(b, u.side === 'ally' ? 'enemy' : 'ally');
+  if (!foes.length) return null;
+  // 탱커 도발: 적은 수호 태그 아군을 우선
+  if (u.side === 'enemy') {
+    const tank = foes.find(f => f.tag === '수호' || f.charId === 'guardian');
+    if (tank && Math.random() < 0.55) return tank;
   }
-};
-const BOSS_ORDER = ['kingSlime', 'skelCap', 'lavaLord'];
-function bossForFloor(floor) {
-  const id = BOSS_ORDER[(floor - 1) % 3];
-  const def = BOSSES[id];
-  const loop = Math.floor((floor - 1) / 3);
-  const hpMul = Math.pow(1.55, loop) * (1 + (floor - 1) * 0.06);
-  return { id, def, hp: Math.round(def.hp * hpMul), dmg: Math.round(def.dmg * Math.pow(1.3, loop)), gold: Math.round(def.gold * Math.pow(1.4, loop)) };
+  if (u.isBoss) return foes[Math.floor(Math.random() * foes.length)];
+  let best = null, bd = 1e9;
+  for (const f of foes) {
+    const dx = f.x - u.x, dy = (f.y - u.y) * 1.6;
+    const d = Math.hypot(dx, dy);
+    if (d < bd) { bd = d; best = f; }
+  }
+  return best;
 }
-function startBoss() {
-  if (G.boss || G.bossDefeated) return;
-  const bd = bossForFloor(G.floor);
-  const al = G.arena;
-  // 플레이어 근처(화면 안)에 등장
-  let bx0 = clamp(P.x, 70, al.w - 70);
-  let by0 = P.y - 105;
-  if (by0 < 66) by0 = P.y + 105;
-  by0 = clamp(by0, 62, al.h - 62);
-  G.boss = {
-    id: bd.id, def: bd.def, name: bd.def.name, title: bd.def.title,
-    x: bx0, y: by0, vx: 0, vy: 0,
-    hp: bd.hp, maxHp: bd.hp, dmg: bd.dmg, gold: bd.gold,
-    size: bd.def.size, state: 'intro', t: 0, atkCd: 1.6, flash: 0, angle: 0,
-    phase: 1, hurtT: 0, dead: false, spawnT: 3
-  };
-  P.inv = Math.max(P.inv, 1.6);
-  G.bossPending = true;
-  G.bossBarShow = 1;
-  G.bossNoHit = true;
-  SFX.bossRoar();
-  shake(6);
-  msg(bd.def.name + ' 등장!', bd.def.color, bd.def.title);
-  // 잡몹 정리
-  for (const e of G.enemies) { spark(e.x, e.y, 6, '#6a7488', 40); }
-  G.enemies = [];
-}
-function defeatBoss() {
-  const b = G.boss;
+function updateBattle(dt) {
+  const b = G.battle;
   if (!b) return;
-  G.bossDefeated = true;
-  SAVE.bossKills++;
-  SFX.victory();
-  shake(8);
-  hitstop(0.18);
-  spark(b.x, b.y, 60, '#ffd76a', 150, 0.9);
-  ring(b.x, b.y, '#ffd76a', 4, 90, 0.8, 3);
-  // 드롭
-  for (let i = 0; i < 3; i++) dropItem(b.x + rand(-20, 20), b.y + rand(-10, 10), { minRar: 2, weaponOnly: true });
-  for (let i = 0; i < 14; i++) dropLoot(b.x + rand(-30, 30), b.y, 'coin', 2 + Math.floor(Math.random() * 3));
-  dropLoot(b.x, b.y, 'heart', 1);
-  for (let i = 0; i < 2; i++) dropLoot(b.x + rand(-24, 24), b.y, 'stone', 1);
-  G.portal = { x: b.x, y: b.y, t: 0 };
-  if (typeof checkAscend === 'function') checkAscend('boss');
-  SAVE.best = Math.max(SAVE.best, G.floor + 1);
-  writeSave();
-  G.boss = null;
-  G.bossPending = false;
-  if (G.floor === 3 && !SAVE.abyss) {
-    SAVE.abyss = 1; writeSave();
-    G.state = 'clear';
-    if (typeof onGameClear === 'function') onGameClear();
-  } else {
-    msg('보스 격파!', '#ffd76a', '빛의 문으로 들어가 다음 층へ');
+  b.t += dt;
+  if (b.introT > 0) { b.introT -= dt; return; }
+  // 유닛
+  for (const u of b.units) {
+    if (u.dead) { u.deadT += dt; continue; }
+    u.t += dt; u.bob += dt * 4;
+    u.hitFlash = Math.max(0, u.hitFlash - dt);
+    u.slowT = Math.max(0, u.slowT - dt);
+    u.stunT = Math.max(0, u.stunT - dt);
+    u.ultT = Math.min(u.ultMax, u.ultT + dt * (u.side === 'ally' ? 1 : 0));
+    u.atkCd = Math.max(0, u.atkCd - dt * (u.slowT > 0 ? 0.7 : 1));
+
+    // 패시브: 사제 치유
+    if (u.charId === 'priest') {
+      u.healT = (u.healT || 0) + dt;
+      if (u.healT > 3) {
+        u.healT = 0;
+        const allies = aliveOf(b, 'ally').filter(a => a.hp < a.maxHp);
+        if (allies.length) {
+          allies.sort((a, c2) => a.hp / a.maxHp - c2.hp / c2.maxHp);
+          const tgt = allies[0];
+          const heal = Math.round(u.atk * 3.2 * (b.syn.heal || 1));
+          tgt.hp = Math.min(tgt.maxHp, tgt.hp + heal);
+          addText(b, tgt.x, tgt.y - tgt.size - 6, '+' + heal, '#7cf07c', 1);
+          addFx(b, { kind: 'heal', x: tgt.x, y: tgt.y - 8, t: 0, life: 0.5 });
+        }
+      }
+    }
+    // 궁극기
+    if (u.ultT >= u.ultMax && u.side === 'ally') {
+      u.ultT = 0;
+      castUlt(b, u);
+    }
+    // 광전사 분노
+    let atkMul = 1;
+    if (u.charId === 'berserker' && u.side === 'ally') atkMul = 1 + (1 - u.hp / u.maxHp) * 0.6;
+    if (u.buffT > 0) { u.buffT -= dt; atkMul *= 2; }
+
+    if (u.stunT > 0) continue;
+    const target = u.target && !u.target.dead ? u.target : (u.target = chooseTarget(b, u));
+    if (!target) { u.state = 'idle'; continue; }
+    const dx = target.x - u.x, dy = target.y - u.y;
+    const dist = Math.hypot(dx, dy);
+    u.dir = dx >= 0 ? 1 : -1;
+    const reach = u.range + (target.size || 18) * 0.45;
+    if (dist > reach) {
+      // 이동
+      const sp = u.speed * (u.slowT > 0 ? 0.65 : 1) * (u.isBoss ? 1 : 1);
+      const nx = dx / (dist || 1), ny = dy / (dist || 1);
+      u.x += nx * sp * dt;
+      u.y += ny * sp * dt * 0.9;
+      u.state = 'move';
+      u.walk = (u.walk || 0) + dt * 6;
+    } else {
+      u.state = 'attack';
+      if (u.atkCd <= 0) {
+        u.atkCd = u.cd;
+        u.swing = 0.22;
+        if (u.ranged) {
+          shoot(b, u, target);
+        } else {
+          const isCrit = Math.random() < (u.crit || 0.05);
+          const dmg = Math.round(u.atk * atkMul * (isCrit ? 2 : 1) * rand(0.92, 1.08));
+          dealDamage(b, u, target, dmg, isCrit, 'melee');
+          if (u.charId === 'wanderer' && u.side === 'ally' && Math.random() < 0.25) {
+            setTimeout(() => { if (G.battle === b && !target.dead) dealDamage(b, u, target, Math.round(dmg * 0.7), false, 'melee'); }, 110);
+          }
+        }
+      }
+    }
+    u.swing = Math.max(0, (u.swing || 0) - dt);
+    // 필드 경계
+    const f = LAYOUT.field;
+    u.x = clamp(u.x, f.x + 10, f.x + f.w - 10);
+    u.y = clamp(u.y, f.y + 12, f.y + f.h - 10);
+  }
+  // 투사체
+  for (const p of b.projectiles) {
+    p.t += dt;
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    const tgt = p.target;
+    if (tgt && !tgt.dead) {
+      const d = Math.hypot(tgt.x - p.x, tgt.y - p.y);
+      if (d < 6 + (tgt.size || 16) * 0.35) {
+        p.done = true;
+        onProjectileHit(b, p);
+      }
+    }
+    if (p.t > 2.4) p.done = true;
+  }
+  b.projectiles = b.projectiles.filter(p => !p.done);
+  // 이펙트/텍스트
+  for (const f of b.fx) f.t += dt;
+  b.fx = b.fx.filter(f => f.t < f.life);
+  for (const t of b.texts) { t.t += dt; t.y += t.vy * dt; t.vy *= 0.92; }
+  b.texts = b.texts.filter(t => t.t < t.life);
+  // 사망 정리
+  for (const u of b.units) {
+    if (!u.dead && u.hp <= 0) { u.dead = true; u.deadT = 0; onUnitDeath(b, u); }
+  }
+  // 무승부 방지: 45초 경과 시 잔존 체력 비율로 판정
+  if (!b.over && b.t > 45) {
+    const hpA = b.units.filter(u => u.side === 'ally' && !u.dead).reduce((a, u) => a + u.hp / u.maxHp, 0);
+    const hpE = b.units.filter(u => u.side === 'enemy' && !u.dead).reduce((a, u) => a + u.hp / u.maxHp, 0);
+    endBattle(b, hpA >= hpE);
+    return;
+  }
+  // 승패
+  if (!b.over) {
+    const a = aliveOf(b, 'ally').length, e = aliveOf(b, 'enemy').length;
+    if (e === 0) endBattle(b, true);
+    else if (a === 0) endBattle(b, false);
   }
 }
+function shoot(b, u, target) {
+  const ang = Math.atan2(target.y - u.y, target.x - u.x);
+  const speed = u.charId === 'ranger' || u.key === 'bow' ? 260 : 190;
+  const kind = u.charId === 'pyromancer' ? 'fire' : u.charId === 'cryomancer' ? 'ice' : u.charId === 'priest' ? 'holy' : 'arrow';
+  b.projectiles.push({
+    x: u.x + Math.cos(ang) * 6, y: u.y - u.size * 0.5 + Math.sin(ang) * 4,
+    vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed,
+    target, owner: u, kind, t: 0, dmg: u.atk, crit: Math.random() < (u.crit || 0.05),
+    splash: u.charId === 'pyromancer'
+  });
+  SFX.shoot(kind);
+}
+function onProjectileHit(b, p) {
+  const tgt = p.target;
+  if (!tgt || tgt.dead) return;
+  const dmg = Math.round(p.dmg * (p.crit ? 2 : 1) * rand(0.92, 1.08));
+  dealDamage(b, p.owner, tgt, dmg, p.crit, 'ranged');
+  if (p.kind === 'fire') {
+    addFx(b, { kind: 'boom', x: tgt.x, y: tgt.y - 6, t: 0, life: 0.4, r: 26, col: '#ff7a2a' });
+    for (const e of aliveOf(b, tgt.side)) {
+      if (e !== tgt && Math.hypot(e.x - tgt.x, e.y - tgt.y) < 34 && p.splash) {
+        dealDamage(b, p.owner, e, Math.round(dmg * 0.3), false, 'magic');
+      }
+    }
+  } else if (p.kind === 'ice') {
+    tgt.slowT = 1.6;
+    addFx(b, { kind: 'ice', x: tgt.x, y: tgt.y - 6, t: 0, life: 0.45 });
+  } else if (p.kind === 'holy') {
+    addFx(b, { kind: 'holy', x: tgt.x, y: tgt.y - 6, t: 0, life: 0.4 });
+  }
+  if (p.owner && p.owner.charId === 'ranger' && p.owner.side === 'ally' && Math.random() < 0.2) {
+    shoot(b, p.owner, tgt);  // 연사
+  }
+}
+function dealDamage(b, src, tgt, dmg, crit, kind) {
+  let val = dmg;
+  if (tgt.side === 'ally') val = Math.round(val * (tgt.dmgTakenMul || 1));
+  if (tgt.side === 'enemy' && tgt.dmgTakenMul) val = Math.round(val * tgt.dmgTakenMul);
+  tgt.hp -= val;
+  tgt.hitFlash = 0.12;
+  addText(b, tgt.x + rand(-3, 3), tgt.y - tgt.size * 0.9, val, crit ? '#ffe27a' : (tgt.side === 'ally' ? '#ff8a8a' : '#ffffff'), crit ? 2 : 1);
+  addFx(b, { kind: 'hit', x: tgt.x, y: tgt.y - tgt.size * 0.5, t: 0, life: 0.2, col: kind === 'magic' ? '#ffb06a' : '#fff0d0' });
+  if (crit) SFX.crit(); else SFX.hit(kind === 'magic');
+  if (tgt.isBoss) G.shake = Math.min(4, G.shake + 0.5);
+}
+function castUlt(b, u) {
+  const foes = aliveOf(b, 'enemy');
+  if (!foes.length) return;
+  const c = CH_BY_ID[u.charId];
+  if (!c) return;
+  SFX.ult();
+  G.shake = 3;
+  const dmgMul = (SAVE.asc[u.charId] && u.charId === 'paladin') ? 1.4 : 1;
+  addFx(b, { kind: 'ult', x: u.x, y: u.y - 8, t: 0, life: 0.6, col: c.hidden && SAVE.asc[u.charId] ? c.hidden.aura : '#ffe27a' });
+  addText(b, u.x, u.y - u.size - 14, c.ult.name, '#ffe27a', 1);
+  switch (u.charId) {
+    case 'guardian':
+      foes.slice(0, 3).forEach(f => { dealDamage(b, u, f, u.atk * 2, false, 'melee'); f.stunT = 0.8; f.x += (f.x - u.x) * 0.12; });
+      break;
+    case 'wanderer':
+      for (let i = 0; i < 3; i++) setTimeout(() => { if (G.battle === b && !foes[0].dead) dealDamage(b, u, foes[0], u.atk * 0.9, false, 'melee'); }, i * 90);
+      break;
+    case 'paladin':
+      foes.forEach(f => dealDamage(b, u, f, u.atk * 1.5 * dmgMul, false, 'magic'));
+      addFx(b, { kind: 'beam', x: u.x, y: u.y - 10, t: 0, life: 0.5, col: '#fff2a0' });
+      break;
+    case 'hunter': {
+      const weak = foes.slice().sort((a, c2) => a.hp - c2.hp)[0];
+      u.x = weak.x - 14; u.y = weak.y;
+      dealDamage(b, u, weak, u.atk * 3, true, 'melee');
+      break;
+    }
+    case 'pyromancer':
+      foes.forEach(f => {
+        dealDamage(b, u, f, u.atk * 1.3, false, 'magic');
+        addFx(b, { kind: 'boom', x: f.x, y: f.y - 4, t: 0, life: 0.4, r: 18, col: '#ff7a2a' });
+      });
+      break;
+    case 'cryomancer':
+      foes.slice(0, 3).forEach(f => { dealDamage(b, u, f, u.atk * 1.1, false, 'magic'); f.stunT = 2; });
+      break;
+    case 'ranger':
+      foes.forEach(f => { dealDamage(b, u, f, u.atk * 1.1, false, 'ranged'); });
+      break;
+    case 'priest': {
+      aliveOf(b, 'ally').forEach(a => {
+        a.hp = Math.min(a.maxHp, a.hp + u.atk * 5);
+        addText(b, a.x, a.y - a.size, '+', '#7cf07c', 1);
+      });
+      break;
+    }
+    case 'berserker':
+      u.buffT = 5;
+      break;
+    case 'smith':
+      dealDamage(b, u, foes[0], u.atk * 3.4, false, 'melee');
+      addFx(b, { kind: 'boom', x: foes[0].x, y: foes[0].y - 6, t: 0, life: 0.4, r: 22, col: '#ffc63f' });
+      break;
+  }
+}
+function onUnitDeath(b, u) {
+  SFX.death(u.isBoss);
+  addFx(b, { kind: 'die', x: u.x, y: u.y - 6, t: 0, life: 0.6, col: u.side === 'ally' ? '#ff8a8a' : '#ffd0a0' });
+  if (u.side === 'enemy') {
+    // 골드 드랍
+    const info = b.info || { gold: 6, stage: 1 };
+    const gold = Math.round((info.gold || 6) * (u.isBoss ? 6 : 1) * rand(0.8, 1.2) * (SAVE.asc.hunter ? 1.25 : 1));
+    SAVE.gold += gold; SAVE.totalGold += gold; b.gained += gold;
+    G.drops.push({ kind: 'gold', x: u.x, y: u.y - 8, tx: LAYOUT.hud > 0 ? V.w - 60 : V.w - 60, ty: 12, t: 0, val: gold, done: false });
+    // 아이템 드랍
+    const dropChance = u.isBoss ? 1 : 0.055 * (SAVE.asc.hunter ? 1.25 : 1);
+    if (Math.random() < dropChance) {
+      let rar = 0;
+      const r = Math.random() + (u.isBoss ? 0.5 : 0) + (b.stage * 0.006);
+      if (r > 1.42) rar = 5; else if (r > 1.2) rar = 4; else if (r > 0.98) rar = 3; else if (r > 0.72) rar = 2; else if (r > 0.4) rar = 1;
+      const it = makeItem(Math.min(5, rar));
+      SAVE.inv.push(it);
+      b.itemsGained++;
+      G.drops.push({ kind: 'item', x: u.x, y: u.y - 10, tx: V.w - 30, ty: 12, t: 0, item: it, done: false });
+      SFX.weapon(it.rarity);
+      if (it.rarity >= 3) msg('득템! ' + it.name, RAR[it.rarity].col, RAR[it.rarity].name + ' · 공격력 +' + it.atk);
+      if (u.isBoss && b.itemsGained < 3) {
+        for (let k = 0; k < 2; k++) {
+          const it2 = makeItem(Math.max(2, Math.min(5, rar + 1)));
+          SAVE.inv.push(it2); b.itemsGained++;
+          G.drops.push({ kind: 'item', x: u.x + rand(-8, 8), y: u.y - 10, tx: V.w - 30, ty: 12, t: 0, item: it2, done: false });
+        }
+      }
+      // 헌터 히든: 전투 중 장비 2개
+      if (b.itemsGained >= 2 && SAVE.team.includes('hunter')) checkAscend('hunter', 'items');
+    }
+  }
+}
+function addText(b, x, y, val, col, sc) {
+  b.texts.push({ x, y, val: String(val), col, t: 0, life: sc > 1 ? 0.9 : 0.65, vy: sc > 1 ? -34 : -26, sc: sc || 1 });
+}
+function addFx(b, f) { b.fx.push(f); }
 
-/* ───────── 아이템 ───────── */
-let UID = 1;
-function rollRarity(base, bonus) {
-  let r = Math.random() + (bonus || 0);
-  if (r > 1.9) return 5;
-  if (r > 1.6) return 4;
-  if (r > 1.2) return 3;
-  if (r > 0.85) return 2;
-  if (r > 0.45) return 1;
-  return 0;
+function endBattle(b, win) {
+  b.over = true;
+  b.result = win ? 'win' : 'lose';
+  if (b.mode === 'stage') {
+    if (win) {
+      G.stage++;
+      SAVE.best = Math.max(SAVE.best, G.stage);
+      SAVE.stage = G.stage;
+      G.lastWinner = 'win';
+      if (SAVE.best >= 20) checkAscend('necromancer', 'stage');
+      if (b.info.isBoss) {
+        SAVE.bossKills++;
+        checkAscend('paladin', 'boss');
+        checkAscend('vampireCount', 'boss');
+        SFX.victory();
+        msg('보스 격파!', '#ffd76a', b.info.boss.name + ' 처치 · 스테이지 ' + G.stage + ' 돌입');
+      } else {
+        SFX.win();
+      }
+      if (b.gained > 0) G.toast.push({ text: '+' + b.gained + 'G', col: '#ffd76a', t: 0 });
+    } else {
+      SFX.lose();
+      G.lastWinner = 'lose';
+      msg('패배 — 덱을 강화해 다시 도전', '#ff8a8a', '스테이지 ' + G.stage + ' 재도전');
+    }
+  } else {
+    // 투기장
+    if (win) {
+      SAVE.wins++; SAVE.arenaWins++;
+      checkAscend('gumiho', 'arena');
+      SAVE.rank = Math.max(0, SAVE.rank + 18);
+      const gold = 80 + SAVE.rank;
+      SAVE.gold += gold; SAVE.totalGold += gold;
+      G.arenaResult = { win: true, rank: SAVE.rank, gold };
+      SFX.victory();
+    } else {
+      SAVE.losses++;
+      SAVE.rank = Math.max(0, SAVE.rank - 10);
+      G.arenaResult = { win: false, rank: SAVE.rank, gold: 0 };
+      SFX.lose();
+    }
+    G.modal = 'arenaResult';
+  }
+  writeSave();
 }
-function makeItem(rarity, opts) {
-  opts = opts || {};
-  const wdef = opts.type ? WP_BY_ID[opts.type] : pick(WEAPONS);
-  const awaken = Math.random() < (0.1 + rarity * 0.05);
-  const atkBonus = Math.round(wdef.atk * 0.35 * rarity + rarity * 2 + (awaken ? 4 + rarity : 0));
-  const prefix = awaken ? pick(PREFIX) : null;
-  const name = (prefix ? prefix + ' ' : '') + (rarity >= 3 ? ['고대의 ', '왕실 ', '용의 ', '별의 ', '심연의 '][rarity - 3] || '' : '') + wdef.name;
-  return {
-    uid: UID++, type: wdef.id, rarity, awaken: !!awaken, atk: atkBonus,
-    name, def: wdef
-  };
+
+/* ═════════ 캐릭터 각성 ═════════ */
+function checkAscend(charId, trigger) {
+  const c = CH_BY_ID[charId];
+  if (!c || !c.hidden || SAVE.asc[charId]) return;
+  let ok = false;
+  if (charId === 'hunter' && trigger === 'items') ok = true;
+  if (charId === 'gumiho' && trigger === 'arena' && SAVE.arenaWins >= 3) ok = true;
+  if (charId === 'necromancer' && trigger === 'stage' && SAVE.best >= 20) ok = true;
+  if (charId === 'vampireCount' && trigger === 'boss' && SAVE.bossKills >= 5) ok = true;
+  if (charId === 'gumiho' && trigger === 'arena' && SAVE.arenaWins >= 3) ok = true;
+  if (charId === 'smith' && trigger === 'fuse' && SAVE.fusions >= 2) ok = true;
+  if (charId === 'paladin' && trigger === 'boss') {
+    const it = equippedItem('paladin');
+    if (it && it.rarity >= 4) ok = true;
+  }
+  if (!ok) return;
+  SAVE.asc[charId] = true;
+  const before = gradeOf(charId);
+  const jump = 2 + (Math.random() < 0.5 ? 1 : 0);
+  gradeUp(charId, jump);
+  const after = gradeOf(charId);
+  writeSave();
+  G.banner = { t: 0, name: c.hidden.name, charName: c.name, desc: c.hidden.desc, color: c.hidden.aura || '#ffd76a', gradeFrom: before, gradeTo: after };
+  SFX.ascend();
+  msg('히든 전직! ' + c.hidden.name, c.hidden.aura, c.name + ' 각성');
 }
-function itemPower(it) { return it.def.atk + it.atk; }
-function itemPrice(it) { return Math.round((8 + it.rarity * it.rarity * 12 + it.rarity * 14) * (it.awaken ? 1.6 : 1)); }
-function dropItem(x, y, opts) {
-  opts = opts || {};
-  let rarity = opts.minRar != null ? Math.max(opts.minRar, rollRarity(0, rarityBonus())) : rollRarity(0, rarityBonus());
-  rarity = Math.min(5, rarity);
-  const it = makeItem(rarity, opts);
-  G.pickups.push({
-    x, y, vx: rand(-45, 45), vy: rand(-60, -20), z: 8, vz: rand(40, 90),
-    kind: 'weapon', item: it, rarity, t: 0, magnet: false, landed: false, bob: Math.random() * 6
-  });
-  return it;
+
+/* ═════════ 장비 조작 ═════════ */
+function equipTo(charId, uid) {
+  if (uid == null) { delete SAVE.equip[charId]; writeSave(); return; }
+  SAVE.equip[charId] = uid;
+  writeSave();
 }
-function dropLoot(x, y, kind, value) {
-  if (kind === 'coin') value = Math.floor(value * (1 + G.floor * 0.25));
-  G.pickups.push({
-    x, y, vx: rand(-50, 50), vy: rand(-55, -15), z: 6, vz: rand(35, 80),
-    kind, value: value || 1, t: 0, magnet: false, landed: false, bob: Math.random() * 6
-  });
+function sellItem(uid) {
+  const idx = SAVE.inv.findIndex(i => i.uid === uid);
+  if (idx < 0) return 0;
+  const it = SAVE.inv[idx];
+  const price = itemPrice(it);
+  SAVE.gold += price;
+  SAVE.inv.splice(idx, 1);
+  for (const cid in SAVE.equip) if (parseInt(SAVE.equip[cid]) === uid) delete SAVE.equip[cid];
+  writeSave();
+  return price;
 }
-function rarityBonus() {
-  let b = 0;
-  const c = typeof CH_DEF === 'function' ? CH_DEF() : null;
-  if (c && c.id === 'hunter') b += 0.16;
-  if (c && c.id === 'hunter' && SAVE.asc.hunter) b += 0.1;
-  b += (SAVE.up.magnet || 0) * 0.01;
-  return b + Math.min(0.45, G.floor * 0.045);
+function fuseGreatChance() {
+  let p = 0.22 + (SAVE.asc.smith ? 0.1 : 0);
+  if (SAVE.team.includes('smith')) p += 0.05;
+  return Math.min(0.85, p);
+}
+function doFuse(uidA, uidB) {
+  const a = SAVE.inv.find(i => i.uid === uidA), b2 = SAVE.inv.find(i => i.uid === uidB);
+  if (!a || !b2 || a.rarity !== b2.rarity || a.rarity >= 5) return null;
+  const great = Math.random() < fuseGreatChance();
+  const rar = Math.min(5, a.rarity + (great ? 2 : 1));
+  const src = a.atk > b2.atk ? a : b2;
+  const it = makeItem(rar, { type: src.type });
+  it.atk = Math.round(src.atk * 1.45 + rar * 4);
+  SAVE.inv = SAVE.inv.filter(i => i.uid !== uidA && i.uid !== uidB);
+  for (const cid in SAVE.equip) {
+    const v = parseInt(SAVE.equip[cid]);
+    if (v === uidA || v === uidB) delete SAVE.equip[cid];
+  }
+  SAVE.inv.push(it);
+  SAVE.fusions++;
+  writeSave();
+  SFX.fuse(great);
+  checkAscend('smith', 'fuse');
+  return { item: it, great };
+}
+
+/* ═════════ 방치 보상 ═════════ */
+function applyOffline() {
+  const now = Date.now();
+  const away = Math.min(8 * 3600 * 1000, Math.max(0, now - (SAVE.lastSeen || now)));
+  if (away < 120000) return;
+  const mins = away / 60000;
+  const perMin = Math.max(2, Math.round((6 + SAVE.stage * 1.6) * 0.55));
+  const gold = Math.round(mins * perMin);
+  if (gold <= 0) return;
+  SAVE.gold += gold; SAVE.totalGold += gold;
+  G.awayGold = gold;
+  G.toast.push({ text: '방치 보상 +' + gold + 'G', col: '#ffd76a', t: 0 });
+  writeSave();
 }
