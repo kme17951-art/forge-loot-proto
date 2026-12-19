@@ -43,9 +43,9 @@
   <div>8:8 오토배틀 · 스테이지 방치 파밍 · 장비 합성 · 5층마다 보스 · 투기장</div>
   <div>kme17951-art.github.io/forge-loot-proto</div>
 </footer>
-<script src="js/audio.js?v=7"></script>
-<script src="js/sprites.js?v=7"></script>
-<script src="js/data.js?v=7"></script>
+<script src="js/audio.js?v=10"></script>
+<script src="js/sprites.js?v=10"></script>
+<script src="js/data.js?v=10"></script>
 <script>
 // 등급 범례
 const lg = document.getElementById('legend');
@@ -81,9 +81,9 @@ CHARS.forEach((def, i) => {
     // 무기
     const wp = def.weapon;
     x.save();
-    x.translate(size * 0.78, size * 0.66);
-    x.rotate(-0.42);
-    x.drawImage(getWeaponSpriteO(wp, 3, false), -size * 0.3, -size * 0.58, size * 0.60, size * 0.60);
+    x.translate(size * 0.84, size * 0.74);
+    x.rotate(-0.22);
+    x.drawImage(getWeaponSpriteO(wp, 3, false), -size * 0.21, -size * 0.42, size * 0.42, size * 0.42);
     x.restore();
   }
   card.appendChild(cvs);
