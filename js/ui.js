@@ -440,12 +440,14 @@ function drawHUD() {
   // 메시지
   if (G.msgT > 0 && G.msg) {
     const a = Math.min(1, G.msgT * 2);
-    const yy = V.h * 0.24;
+    const yy = 53;
     ctx.globalAlpha = a;
-    const w = Math.max(measure(G.msg.text, 9) + 16, 90);
-    panel((W - w) / 2, yy - 4, w, G.msg.sub ? 26 : 18, { bg: 'rgba(10,8,18,0.8)', border: hexA(G.msg.col, 0.6), inner: false });
-    txtC(G.msg.text, W / 2, yy, 9, G.msg.col);
-    if (G.msg.sub) txtC(G.msg.sub, W / 2, yy + 11, 6, '#d8d0e8', '600');
+    const size = 7;
+    const w = Math.min(W - 14, Math.max(measure(G.msg.text, size) + 14, 78));
+    const hh = G.msg.sub ? 22 : 15;
+    panel((W - w) / 2, yy - 4, w, hh, { bg: 'rgba(10,8,18,0.86)', border: hexA(G.msg.col, 0.6), inner: false });
+    txtC(G.msg.text, W / 2, yy, size, G.msg.col);
+    if (G.msg.sub) txtC(G.msg.sub, W / 2, yy + 9, 5.5, '#d8d0e8', '600');
     ctx.globalAlpha = 1;
   }
 }
