@@ -50,13 +50,26 @@ const ART = (() => {
   }
   function newLayer() {
     const c = newCanvas(GW, GH);
-    return { c, x: c.getContext('2d'), m: new Uint8Array(GW * GH) };
+    return { c, x: c.getContext('2d'), m: new Uint8Array(GW * GH), g: new Uint8Array(GW * GH) };
+  }
+  /* 밝기 판별(무기·금장 하이라이트 글린트 마스크용) */
+  const _lumCache = new Map();
+  function isBright(col) {
+    if (!col || typeof col !== 'string' || col[0] !== '#') return false;
+    let v = _lumCache.get(col);
+    if (v == null) { const a = rgbOf(col); v = a[0] * 0.3 + a[1] * 0.59 + a[2] * 0.11; _lumCache.set(col, v); }
+    return v > 180;
+  }
+  function hexA2(h, a) {
+    const n = rgbOf(h);
+    return 'rgba(' + n[0] + ',' + n[1] + ',' + n[2] + ',' + a + ')';
   }
   function dot(L, x, y, col) {
     x = Math.round(x); y = Math.round(y);
     if (!col || x < 0 || y < 0 || x >= GW || y >= GH) return;
     L.x.fillStyle = col; L.x.fillRect(x, y, 1, 1);
     L.m[y * GW + x] = 1;
+    if (L.g) L.g[y * GW + x] = isBright(col) ? 1 : 0;
   }
   function rect(L, x, y, w, h, col) {
     x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h);
@@ -64,7 +77,8 @@ const ART = (() => {
     const x0 = Math.max(0, x), y0 = Math.max(0, y), x1 = Math.min(GW, x + w), y1 = Math.min(GH, y + h);
     if (x1 <= x0 || y1 <= y0) return;
     L.x.fillStyle = col; L.x.fillRect(x0, y0, x1 - x0, y1 - y0);
-    for (let yy = y0; yy < y1; yy++) { const row = yy * GW; for (let xx = x0; xx < x1; xx++) L.m[row + xx] = 1; }
+    const br = isBright(col) ? 1 : 0;
+    for (let yy = y0; yy < y1; yy++) { const row = yy * GW; for (let xx = x0; xx < x1; xx++) { L.m[row + xx] = 1; if (L.g) L.g[row + xx] = br; } }
   }
   function ell(L, cx, cy, rx, ry, col) {
     if (!col || rx <= 0 || ry <= 0) return;
@@ -137,11 +151,56 @@ const ART = (() => {
         if (n) { x.fillRect(xx, y, 1, 1); fm[i] = 1; }
       }
     }
+    // ── 외곽 림(2번째 테두리) 마스크: 배틀 2.5D 발광 외곽선 ──
+    const rm = new Uint8Array(GW * GH);
+    for (let y = 0; y < GH; y++) {
+      for (let xx = 0; xx < GW; xx++) {
+        const i = y * GW + xx;
+        if (fm[i]) continue;
+        let n = false;
+        for (let dy = -1; dy <= 1 && !n; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const nx = xx + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) continue;
+          if (fm[ny * GW + nx]) { n = true; break; }
+        }
+        if (n) rm[i] = 1;
+      }
+    }
+    // ── 무기·금장 하이라이트 글린트 레이어 ──
+    let glint = null;
+    if (L.g) {
+      let any = false;
+      const mc = newCanvas(GW, GH), mx = mc.getContext('2d');
+      mx.fillStyle = '#ffffff';
+      for (let y = 0; y < GH; y++) for (let xx = 0; xx < GW; xx++) {
+        if (L.g[y * GW + xx] && L.m[y * GW + xx]) { mx.fillRect(xx, y, 1, 1); any = true; }
+      }
+      if (any) {
+        glint = newCanvas(GW, GH);
+        const gx = glint.getContext('2d');
+        gx.imageSmoothingEnabled = false;
+        gx.drawImage(L.c, 0, 0);
+        gx.globalCompositeOperation = 'destination-in';
+        gx.drawImage(mc, 0, 0);
+      }
+    }
     // 접지 그림자 폭: 발밑 2행의 마스크 스팬
     let sx0 = GW, sx1 = -1;
     for (let yy = FEET - 1; yy <= FEET; yy++) for (let xx = 0; xx < GW; xx++) if (L.m[yy * GW + xx]) { if (xx < sx0) sx0 = xx; if (xx > sx1) sx1 = xx; }
     if (sx1 < sx0) { sx0 = Math.floor(anchor) - 6; sx1 = Math.floor(anchor) + 7; }
-    return { c, fm, sx0, sx1, tint: {} };
+    return { c, fm, glint, rm, rimTint: {}, sx0, sx1, tint: {} };
+  }
+  /* 림 발광 테두리(컬러별 캐시) */
+  function rimTinted(entry, col) {
+    let t = entry.rimTint[col];
+    if (!t) {
+      t = newCanvas(GW, GH);
+      const x = t.getContext('2d');
+      x.fillStyle = col;
+      for (let y = 0; y < GH; y++) for (let xx = 0; xx < GW; xx++) if (entry.rm && entry.rm[y * GW + xx]) x.fillRect(xx, y, 1, 1);
+      entry.rimTint[col] = t;
+    }
+    return t;
   }
   function tinted(entry, prop, col) {
     let t = entry.tint[prop];
@@ -206,7 +265,7 @@ const ART = (() => {
       return p < 0.32 ? 'atkw' : (p < 0.72 ? 'atk' : 'atkr');
     }
     if (opt.anim === 'walk') return 'walk' + (Math.floor(t * 9) & 3);
-    return 'idle' + (Math.floor(t * 2.2) & 1);
+    return 'idle' + (Math.floor(t * 3.4) & 3);            // 4프레임 호흡(망토·머리카락 바람 연출)
   }
 
   /* ══════════ 체형 수치 ══════════ */
@@ -236,7 +295,8 @@ const ART = (() => {
 
   function dollGeo(a, frame, B) {
     let dx = 0, bob = 0, stance = 0;
-    if (frame === 'idle1' || frame === 'walk1' || frame === 'walk3' || frame === 'cast0') bob = -1;
+    const fr = parseInt(frame.slice(4), 10) || 0;
+    if (frame === 'idle1' || frame === 'idle3' || frame === 'walk1' || frame === 'walk3' || frame === 'cast0') bob = -1;
     if (frame === 'atkw') dx = -1;
     if (frame === 'atk') { dx = 2; stance = 1; }
     if (frame === 'atkr') { dx = 1; stance = 1; }
@@ -263,12 +323,21 @@ const ART = (() => {
   function drawCape(L, a, g, frame) {
     if (!a.cape) return;
     const cape = a.cape, len = a.capeLen == null ? 0.78 : a.capeLen;
-    const flut = (frame === 'walk0' || frame === 'walk2') ? -1 : (frame === 'atk' || frame === 'aim' ? -2 : (frame === 'atkw' || frame === 'recoil' ? 1 : 0));
+    const isWalk = frame.indexOf('walk') === 0, isIdle = frame.indexOf('idle') === 0;
+    const fr = parseInt(frame.slice(4), 10) || 0;
+    // 바람에 펄럭이는 망토: 프레임별 위상 + 물결
+    let flut = 0;
+    if (isWalk) flut = [0, -1, -2, -1][fr & 3];
+    else if (isIdle) flut = [0, -1, -2, -1][fr & 3];
+    else if (frame === 'atk' || frame === 'aim' || frame === 'recoil') flut = -2;
+    else if (frame === 'atkw') flut = 1;
+    else if (frame === 'cast0' || frame === 'cast1') flut = [2, 3][fr & 1];
     const bot0 = Math.min(FEET - 1, g.shoulderY + 6 + Math.round(len * 16));
     const xr = g.cx - 1, xl = g.cx - 4 - Math.round(len * 4);
     for (let x = xl; x <= xr; x++) {
       const dxf = (x - xl) / Math.max(1, xr - xl);
-      const wave = ((x + (frame === 'walk1' || frame === 'walk3' ? 1 : 0)) & 1) ? 0 : 1;
+      // 사인파 물결(끝으로 갈수록 크게 휘날림)
+      const wave = Math.round(Math.sin(x * 0.95 + fr * 1.7 + (isWalk ? 1.2 : 0)) * (0.7 + dxf * 1.5));
       const bot = Math.min(FEET, bot0 + wave + flut + Math.round((1 - dxf) * 1));
       const topY = Math.max(1, g.shoulderY - 1 + Math.round(dxf * 1));
       for (let y = topY; y <= bot; y++) {
@@ -276,8 +345,9 @@ const ART = (() => {
         if (x === xl) c = dk(cape, 0.42);
         else if (x <= xl + 1) c = dk(cape, 0.24);
         else if (y < g.shoulderY + 2) c = lt(cape, 0.24);
-        else if (y >= bot - 1) c = dk(cape, 0.22);
+        else if (y >= bot - 1) c = lt(cape, 0.16);                 // 바람 받는 밝은 끝단
         else if (x === xl + Math.round((xr - xl) * 0.55)) c = dk(cape, 0.16);
+        else if ((x + y + fr) % 5 === 0) c = lt(cape, 0.1);     // 펄럭임 주름 하이라이트
         dot(L, x, y, c);
       }
     }
@@ -288,9 +358,13 @@ const ART = (() => {
     const type = wg.t || 'feather';
     const c1 = wg.c1 || '#ffffff', c2 = wg.c2 || dk(c1, 0.35);
     const c1d = dk(c1, 0.3), c1l = lt(c1, 0.4);
-    const up = (frame === 'walk0' || frame === 'walk2' || frame === 'atk') ? 1 : 0;
-    const dn = (frame === 'cast0' || frame === 'atkw') ? -1 : 0;
-    const fl = dn - up;
+    const fr = parseInt(frame.slice(4), 10) || 0;
+    // 날개 퍼덕임: 호흡/걷기 프레임에 따라 미세하게 상하
+    let fl = 0;
+    if (frame.indexOf('walk') === 0) fl = (fr & 1) ? 1 : 0;
+    else if (frame.indexOf('idle') === 0) fl = [0, 0, 1, 0][fr & 3];
+    else if (frame === 'atk' || frame === 'atkw' || frame === 'cast0') fl = 1;
+    else if (frame === 'cast1' || frame === 'atkr') fl = -1;
     const bx = g.cx - 2, by = g.shoulderY + 2 + fl;
     if (type === 'feather') {
       poly(L, [[bx + 1, by], [bx - 2, by - 5], [bx - 5, by - 10], [bx - 9, by - 13], [bx - 12, by - 12],
@@ -350,7 +424,9 @@ const ART = (() => {
   function drawHairBack(L, a, g, P, frame) {
     const hs = a.hs || 'short';
     if (hs !== 'long' && hs !== 'flow' && hs !== 'pony' && hs !== 'twin') return;
-    const sw = (frame === 'walk0' || frame === 'walk2') ? -1 : (frame === 'idle1' ? 0 : 0);
+    const fr = parseInt(frame.slice(4), 10) || 0;
+    const moving = frame.indexOf('walk') === 0 || frame.indexOf('idle') === 0 || frame === 'atk' || frame === 'aim';
+    const sw = moving ? Math.round(Math.sin(fr * 1.6 + (frame.indexOf('walk') === 0 ? 1 : 0)) * 1.6) : 0;
     if (hs === 'pony') {
       line(L, g.hx - 5, g.headCy - 1, g.hx - 8 + sw, g.headCy + 3, P.hair, 2);
       line(L, g.hx - 8 + sw, g.headCy + 3, g.hx - 9 + sw, g.headCy + 8, P.hair, 2);
@@ -361,19 +437,23 @@ const ART = (() => {
     }
     if (hs === 'long' || hs === 'flow' || hs === 'twin') {
       const len = hs === 'flow' ? 1 : 0;
+      const tipSway = Math.round(Math.sin(fr * 1.7) * 1.3);
       for (let y = g.headTop + 3; y <= g.shoulderY + 5 + len * 3; y++) {
         const t = (y - g.headTop) / (g.shoulderY + 5 + len * 3 - g.headTop);
-        const xl = Math.round(g.hL - 1 - t * 2 + sw * t), xr = Math.round(g.hL + 3 - t * 1.5);
+        const sway2 = Math.round(sw * t + (t > 0.55 ? tipSway * t : 0));
+        const xl = Math.round(g.hL - 1 - t * 2 + sway2), xr = Math.round(g.hL + 3 - t * 1.5 + Math.round(sway2 * 0.5));
         for (let x = xl; x <= xr; x++) dot(L, x, y, x === xl ? P.hairD : (x < g.hL + 1 ? P.hair : dk(P.hair, 0.15)));
+        if (y === g.shoulderY + 3 + len) dot(L, xr + 1, y, lt(P.hair, 0.3));   // 바람에 날리는 끝머리 하이라이트
       }
-      if (hs === 'flow') { dot(L, g.hL - 2, g.shoulderY + 2, P.hair2); dot(L, g.hL - 1, g.headTop + 5, P.hair2); }
+      if (hs === 'flow') { dot(L, g.hL - 2 + sw, g.shoulderY + 2, P.hair2); dot(L, g.hL - 1, g.headTop + 5, P.hair2); }
     }
   }
 
   function drawScarfTail(L, a, g, frame) {
     if (!a.scarf) return;
     const sc = a.scarf;
-    const flut = (frame === 'walk0' || frame === 'walk2' || frame === 'atk') ? -1 : 0;
+    const fr = parseInt(frame.slice(4), 10) || 0;
+    const flut = frame === 'atk' || frame === 'aim' ? -2 : (frame.indexOf('walk') === 0 ? [0, -1, -2, -1][fr & 3] : (frame.indexOf('idle') === 0 ? [0, -1, -1, 0][fr & 3] : 0));
     const y0 = g.shoulderY - 1;
     line(L, g.cx - 3, y0, g.cx - 6, y0 + 2 + flut, sc, 2);
     line(L, g.cx - 6, y0 + 2 + flut, g.cx - 8, y0 + 1 + flut, dk(sc, 0.25), 2);
@@ -3066,16 +3146,42 @@ const ART = (() => {
     const frame = pickFrame(a, def, opt, t);
     const entry = spriteFor(cacheKey + '|' + frame, () => renderFrame(id, a, def, frame));
     const facing = opt.facing === -1 ? -1 : 1;
-    const axBase = (frame === 'front0' || frame === 'front1') ? 21.5 : AX;
+    const isFront = frame === 'front0' || frame === 'front1';
+    const axBase = isFront ? 21.5 : AX;
     const flash = cl(opt.flash || 0, 0, 1);
     const hurt = cl(opt.hurt || 0, 0, 1);
     const sil = !!opt.sil;
     const px0 = Math.round(opt.x || 0), py0 = Math.round(opt.y || 0);
     const ga = g.globalAlpha == null ? 1 : g.globalAlpha;
+    // 배틀 3/4 측면 2.5D 연출(발밑 오라 링 · 발광 림 · 무기 글린트 · 잔상)
+    const battleLook = !isFront && !opt.front && !opt.portrait && !sil && opt.battle !== false;
+    const ringCol = opt.ring || (a && (a.c3 || a.wcol)) || '#ffd76a';
 
     g.save();
     g.imageSmoothingEnabled = false;
     g.translate(px0, py0);
+
+    // ── 발밑 오라 링 (2중 링 + 회전 불티 + 바닥 광휘) ──
+    if (battleLook && !opt.noRing) {
+      const rp = 0.72 + 0.28 * Math.sin(t * 5 + (opt.seed || 0));
+      const rr = (opt.ringScale || 1) * k;
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      const grd = g.createRadialGradient(0, -2 * k, 1, 0, -2 * k, 19 * rr);
+      grd.addColorStop(0, hexA2(ringCol, 0.30 * rp)); grd.addColorStop(0.55, hexA2(ringCol, 0.14 * rp)); grd.addColorStop(1, hexA2(ringCol, 0));
+      g.fillStyle = grd;
+      g.beginPath(); g.ellipse(0, -2 * k, 19 * rr, 8.4 * rr, 0, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = hexA2(ringCol, 0.9 * rp); g.lineWidth = 1.7 * Math.max(0.8, k * 0.8);
+      g.beginPath(); g.ellipse(0, -2 * k, 13 * rr, 5.6 * rr, 0, 0, Math.PI * 2); g.stroke();
+      g.strokeStyle = hexA2('#ffffff', 0.55 * rp); g.lineWidth = 0.8;
+      g.beginPath(); g.ellipse(0, -2 * k, 9.4 * rr, 4 * rr, 0, 0, Math.PI * 2); g.stroke();
+      for (let i = 0; i < 4; i++) {
+        const aa = t * 2.4 + i * Math.PI / 2;
+        g.fillStyle = hexA2(i % 2 ? '#ffffff' : ringCol, 0.9 * rp);
+        g.fillRect(Math.cos(aa) * 13 * rr - 1, -2 * k + Math.sin(aa) * 5.6 * rr - 1, 2, 2);
+      }
+      g.restore();
+    }
 
     // ── 타원형 접지 그림자 (도트 디더) ──
     if (!opt.noShadow && !sil) {
@@ -3098,10 +3204,39 @@ const ART = (() => {
     const knock = hurt > 0.03 ? -Math.round(hurt * 1.5) : 0;
     const dx = -axBase + knock, dy = -(FEET + 1);
 
+    // ── 달리기/공격 잔상 속도선 ──
+    if (battleLook && (opt.anim === 'walk' || opt.atk != null)) {
+      g.save(); g.globalCompositeOperation = 'lighter';
+      const sp = opt.anim === 'walk' ? 0.34 : 0.5;
+      for (let i = 0; i < 3; i++) {
+        const ly = -8 - i * 5 - ((t * 30 + i * 7) % 4);
+        const lx = -axBase - 6 - i * 3 - ((t * 40 + i * 5) % 5);
+        g.fillStyle = hexA2(ringCol, sp * (0.7 - i * 0.18));
+        g.fillRect(lx, ly, 7 + i * 2, 1);
+      }
+      g.restore();
+    }
+
+    // ── 바깥 림 발광(선명한 외곽선) ──
+    if (battleLook && entry.rm) {
+      g.save(); g.globalCompositeOperation = 'lighter';
+      g.globalAlpha = ga * (0.26 + 0.14 * Math.sin(t * 4.6 + (opt.seed || 0)) + (flash > 0.1 ? 0.35 : 0));
+      g.drawImage(rimTinted(entry, opt.rim || lt(ringCol, 0.35)), dx, dy);
+      g.restore();
+    }
+
     if (sil) {
       g.drawImage(tinted(entry, 'sil', SIL), dx, dy);
     } else {
       g.drawImage(entry.c, dx, dy);
+      // ── 무기·금장 하이라이트 글린트 ──
+      if (battleLook && entry.glint) {
+        const gp = 0.20 + 0.16 * Math.sin(t * 6 + (opt.seed || 0)) + (opt.atk != null ? 0.40 : 0) + (opt.cast ? 0.30 : 0);
+        g.save(); g.globalCompositeOperation = 'lighter';
+        g.globalAlpha = ga * cl(gp, 0.08, 0.82);
+        g.drawImage(entry.glint, dx, dy);
+        g.restore();
+      }
       if (flash > 0.03) {
         g.globalAlpha = ga * flash * 0.9;
         g.drawImage(tinted(entry, 'white', '#ffffff'), dx, dy);

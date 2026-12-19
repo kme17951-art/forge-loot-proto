@@ -64,7 +64,8 @@ const defaultSave = () => ({
   fusions: 0, muted: false, lastSeen: Date.now(), totalGold: 0, bossKills: 0,
   arenaWins: 0, essence: 0, recruits: 0,
   tickets: 0, buffs: { atk: 0, hp: 0, spd: 0, crit: 0 }, autoReward: false, tacticalCount: 0,
-  autoEquip: true, autoDeploy: true, autoUlt: true, newChars: {}, stars: {}, blessing: 0, seenChars: {}, summons: 0
+  autoEquip: true, autoDeploy: true, autoUlt: true, newChars: {}, stars: {}, blessing: 0, seenChars: {}, summons: 0,
+  shards: 0, training: { atk: 0, hp: 0, crit: 0, drop: 0 }, sigSeen: {}, rows: {}
 });
 let SAVE = defaultSave();
 function loadSave() {
@@ -89,6 +90,11 @@ function loadSave() {
       if (!SAVE.stars || typeof SAVE.stars !== 'object') SAVE.stars = {};
       if (!SAVE.seenChars || typeof SAVE.seenChars !== 'object') SAVE.seenChars = {};
       if (SAVE.blessing == null) SAVE.blessing = 0;
+      if (SAVE.shards == null) SAVE.shards = 0;
+      if (!SAVE.training || typeof SAVE.training !== 'object') SAVE.training = { atk: 0, hp: 0, crit: 0, drop: 0 };
+      SAVE.training = Object.assign({ atk: 0, hp: 0, crit: 0, drop: 0 }, SAVE.training);
+      if (!SAVE.sigSeen || typeof SAVE.sigSeen !== 'object') SAVE.sigSeen = {};
+      if (!SAVE.rows || typeof SAVE.rows !== 'object') SAVE.rows = {};
       // 이미 보유 중인 캐릭터는 도감 해금 상태로
       for (const id in SAVE.roster) if (CH_BY_ID[id]) SAVE.seenChars[id] = 1;
       // 구버전 저장 마이그레이션: 단일 무기 슬롯(SAVE.equip[cid] = uid) → { weapon: uid }
@@ -100,6 +106,7 @@ function loadSave() {
       // 구버전 장비: slot 없으면 weapon 으로 보정
       for (const it of SAVE.inv) {
         if (!it.slot) it.slot = 'weapon';
+        if (it.plus == null) it.plus = 0;
         if (it.slot === 'weapon' && it.crit == null) it.crit = 0;
         if (it.slot === 'armor' && it.hp == null) it.hp = 30 + (it.rarity || 0) * 20;
         if (it.slot === 'accessory' && it.val == null) { it.stat = it.stat || 'crit'; it.val = 0.02 + (it.rarity || 0) * 0.01; }
@@ -128,9 +135,10 @@ const G = {
   paused: false, stageBackup: null, charFromRoster: false,
   hitstop: 0, ultBanner: null, ultQueue: [], dim: 0, whiteFlash: 0,
   rewardQueue: [], clearPopup: null, tactical: null, rewardFlash: 0,
-  loot: [], zoomPulse: 0, zoom: 1
+  loot: [], zoomPulse: 0, zoom: 1,
+  dungeonRun: null, dungeonResult: null, replay: false, farmSel: null
 };
-function msg(text, col, sub) { G.msg = { text, col: col || '#ffd76a', sub: sub || '' }; G.msgT = 2.8; }
+function msg(text, col, sub) { G.msg = { text, col: col || '#ffd76a', sub: sub || '' }; G.msgT = 2.8; if (typeof UI !== 'undefined' && UI) UI.modalMsg = { text, col: col || '#ffd76a', sub: sub || '', t: 2.6 }; }
 
 /* ───────── 입력 ───────── */
 const IN = { x: 0, y: 0, down: false, hot: [], hotPrev: [], hover: null, touch: false, overlayHotFrom: -1, downOnHot: false, lastY: 0, dragY: 0 };
@@ -218,6 +226,7 @@ function synergyBonus(team) {
   const counts = teamTags(team);
   const out = {
     dmgTaken: 1, atk: 1, atkSpeed: 1, magic: 1, ranged: 1, heal: 1, crit: 0, maxHp: 1, gear: 1, active: [],
+    goldMul: 1, lifesteal: 0, roleSyn: [], speciesSyn: [], roleCounts: {}, speciesCounts: {},
     hasBard: team.includes('bard'), hasSmith: team.includes('smith'), hasPaladin: team.includes('paladin'), hasHunter: team.includes('hunter')
   };
   for (const tag in counts) {
@@ -238,7 +247,84 @@ function synergyBonus(team) {
       case '단련': if (t2) out.gear *= 1.12; break;
     }
   }
+  // ── 직업 시너지 (같은 역할 2/3명+) ──
+  const rc = {}, sc = {};
+  for (const id of team) {
+    const c = CH_BY_ID[id]; if (!c) continue;
+    rc[c.role] = (rc[c.role] || 0) + 1;
+    const spk = c.species || 'human'; sc[spk] = (sc[spk] || 0) + 1;
+  }
+  out.roleCounts = rc; out.speciesCounts = sc;
+  for (const role in rc) {
+    const def = ROLE_SYNERGY[role]; if (!def) continue;
+    const n = rc[role];
+    const t1 = n >= def.tiers[0], t2 = def.tiers[1] && n >= def.tiers[1];
+    if (t1) out.roleSyn.push({ role, tier: 1, n });
+    if (t2) out.roleSyn.push({ role, tier: 2, n });
+    switch (role) {
+      case '전사': if (t2) { out.atk *= 1.16; out.atkSpeed *= 1.06; } else if (t1) out.atk *= 1.07; break;
+      case '탱커': if (t2) { out.dmgTaken *= 0.85; out.maxHp *= 1.08; } else if (t1) out.dmgTaken *= 0.93; break;
+      case '암살자': if (t2) { out.crit += 0.20; out.atkSpeed *= 1.06; } else if (t1) out.crit += 0.09; break;
+      case '궁수': if (t2) out.ranged *= 1.24; else if (t1) out.ranged *= 1.10; break;
+      case '마법사': if (t2) out.magic *= 1.32; else if (t1) out.magic *= 1.14; break;
+      case '사제': if (t2) { out.heal *= 1.55; out.dmgTaken *= 0.95; } else if (t1) out.heal *= 1.25; break;
+      case '성기사': if (t2) { out.dmgTaken *= 0.90; out.heal *= 1.28; } else if (t1) { out.dmgTaken *= 0.95; out.heal *= 1.12; } break;
+    }
+  }
+  // ── 종족 시너지 ──
+  for (const spk in sc) {
+    const def = SPECIES[spk]; if (!def) continue;
+    const n = sc[spk];
+    const t1 = n >= def.tiers[0], t2 = def.tiers[1] && n >= def.tiers[1];
+    if (t1) out.speciesSyn.push({ species: spk, tier: 1, n });
+    if (t2) out.speciesSyn.push({ species: spk, tier: 2, n });
+    switch (spk) {
+      case 'human': if (t2) { out.goldMul *= 1.30; out.atk *= 1.06; } else if (t1) out.goldMul *= 1.12; break;
+      case 'elf': if (t2) { out.crit += 0.22; out.atkSpeed *= 1.08; } else if (t1) out.crit += 0.10; break;
+      case 'dragon': if (t2) { out.maxHp *= 1.28; out.atk *= 1.10; } else if (t1) out.maxHp *= 1.12; break;
+      case 'beast': if (t2) out.atkSpeed *= 1.22; else if (t1) out.atkSpeed *= 1.10; break;
+      case 'undead': if (t2) { out.lifesteal += 0.12; out.atk *= 1.08; } else if (t1) out.lifesteal += 0.05; break;
+      case 'spirit': if (t2) out.magic *= 1.40; else if (t1) out.magic *= 1.18; break;
+      case 'construct': if (t1) out.dmgTaken *= 0.92; break;
+      case 'angel': if (t1) { out.heal *= 1.25; out.dmgTaken *= 0.95; } break;
+    }
+  }
   return out;
+}
+/* ═════════ 진형 · 훈련소 · 수집 보너스 ═════════ */
+function rowOf(charId) {
+  const c = CH_BY_ID[charId]; if (!c) return 'front';
+  const r = SAVE.rows && SAVE.rows[charId];
+  if (r && ROWS[r]) return r;
+  return c.row === 'back' ? 'back' : 'front';
+}
+function cycleRow(charId) {
+  if (!CH_BY_ID[charId] || gradeOf(charId) == null) return null;
+  const cur = rowOf(charId);
+  const next = ROW_ORDER[(ROW_ORDER.indexOf(cur) + 1) % ROW_ORDER.length];
+  if (!SAVE.rows) SAVE.rows = {};
+  SAVE.rows[charId] = next;
+  writeSave();
+  return next;
+}
+function trainingBonus() {
+  const t = SAVE.training || {};
+  return { atk: 1 + 0.015 * (t.atk || 0), hp: 1 + 0.015 * (t.hp || 0), crit: 0.004 * (t.crit || 0), drop: 0.01 * (t.drop || 0) };
+}
+function collectionBonus() {
+  const owned = Object.keys(SAVE.roster || {}).filter(id => CH_BY_ID[id]).length;
+  const sig = Object.keys(SAVE.sigSeen || {}).filter(id => CH_BY_ID[id]).length;
+  const seen = Object.keys(SAVE.seenChars || {}).filter(id => CH_BY_ID[id]).length;
+  return {
+    owned, seen, sig,
+    atk: 1 + owned * 0.01 + sig * 0.025, hp: 1 + owned * 0.01 + sig * 0.025,
+    crit: owned * 0.002 + sig * 0.004, drop: sig * 0.015 + seen * 0.004
+  };
+}
+function charLevel(charId) {
+  const g = gradeOf(charId);
+  const st = Math.min(20, SAVE.stars[charId] || 0);
+  return 1 + (g == null ? 0 : g) * 5 + st * 2 + (SAVE.asc[charId] ? 10 : 0);
 }
 
 /* ═════════ 영혼 공명석 · 영입/방출 ═════════ */
@@ -274,6 +360,7 @@ function rollSummonOne() {
     res.star = 0;
   } else if (g > prev) {
     SAVE.roster[c.id] = g;
+    SAVE.newChars[c.id] = 1;                    // 등급 갱신도 NEW 유지
     res.upgraded = true;
     res.essence = 2 + Math.floor((g - prev) * 2);
     SAVE.essence += res.essence;
@@ -281,6 +368,7 @@ function rollSummonOne() {
     // 중복 보상: 돌파(★) + 공명 정수
     const st = Math.min(20, (SAVE.stars[c.id] || 0) + 1 + (prev >= 5 ? 1 : 0));
     SAVE.stars[c.id] = st;
+    SAVE.newChars[c.id] = 1;                    // 돌파도 NEW 유지
     res.star = st;
     res.essence = 3 + Math.floor(prev * 1.5);
     SAVE.essence += res.essence;
@@ -379,7 +467,7 @@ function equippedItem(charId, slot) {
 }
 function equipWeaponFor(charId) { return effAtkFor(equippedItem(charId, 'weapon'), charId); }
 function equipBonus(charId) {
-  const out = { atk: 0, hp: 0, def: 0, crit: 0, spd: 0, mana: 0, drop: 0, sig: false, hpPct: 0 };
+  const out = { atk: 0, hp: 0, def: 0, crit: 0, spd: 0, mana: 0, drop: 0, sig: false, hpPct: 0, atkPct: 0 };
   const w = equippedItem(charId, 'weapon');
   if (w) {
     out.atk = effAtkFor(w, charId);
@@ -387,14 +475,28 @@ function equipBonus(charId) {
     if (w.starFor === charId) { out.sig = true; out.crit += 0.08; out.hpPct += 0.05; }
   }
   const ar = equippedItem(charId, 'armor');
-  if (ar) { out.hp += ar.hp || 0; out.def += ar.def || 0; out.crit += ar.crit || 0; }
+  if (ar) { out.hp += itemHp(ar); out.def += ar.def || 0; out.crit += ar.crit || 0; }
   const ac = equippedItem(charId, 'accessory');
   if (ac) {
     out.crit += ac.crit || 0;
-    if (ac.stat === 'spd') out.spd += ac.val || 0;
-    else if (ac.stat === 'mana') out.mana += ac.val || 0;
-    else if (ac.stat === 'crit') out.crit += ac.val || 0;
-    else if (ac.stat === 'drop') out.drop += ac.val || 0;
+    const v = itemVal(ac);
+    if (ac.stat === 'spd') out.spd += v;
+    else if (ac.stat === 'mana') out.mana += v;
+    else if (ac.stat === 'crit') out.crit += v;
+    else if (ac.stat === 'drop') out.drop += v;
+  }
+  const rs = equippedItem(charId, 'resonance');
+  if (rs) {
+    out.crit += rs.crit || 0;
+    const v = itemVal(rs);
+    if (rs.stat === 'spd') out.spd += v;
+    else if (rs.stat === 'mana') out.mana += v;
+    else if (rs.stat === 'crit') out.crit += v;
+  }
+  const rl = equippedItem(charId, 'relic');
+  if (rl) {
+    out.atkPct += itemAtkPct(rl); out.hpPct += itemHpPct(rl);
+    out.crit += rl.crit || 0; out.drop += itemVal(rl);
   }
   return out;
 }
@@ -403,9 +505,8 @@ function charPower(charId) {
   const g = gradeOf(charId);
   const gm = g == null ? 0 : GRADES[g].mul;
   const eb = equipBonus(charId);
-  const starN = Math.min(20, SAVE.stars[charId] || 0);
-  const starMul = 1 + 0.03 * starN;
-  return Math.round((c.hp * 0.35 + c.atk * 1.7 + eb.atk * 0.9 + eb.hp * 0.35) * gm * (isHealerChar(c) ? 1.08 : 1) * (SAVE.asc[charId] ? 1.15 : 1));
+  const tb = trainingBonus(), cb = collectionBonus();
+  return Math.round((c.hp * 0.35 * (1 + eb.hpPct) + c.atk * 1.7 * (1 + eb.atkPct) + eb.atk * 0.9 + eb.hp * 0.35) * gm * (isHealerChar(c) ? 1.08 : 1) * (SAVE.asc[charId] ? 1.15 : 1) * tb.atk * cb.atk);
 }
 /* 자동 편성: 더 높은 등급/전투력 캐릭터 영입 시 빈칸 또는 최약체 교체 (힐러·탱커 균형 보호) */
 function autoDeployChar(charId) {
@@ -458,7 +559,7 @@ function autoDeployBest() {
 function isEquippedUid(uid) {
   for (const cid in SAVE.equip) {
     const e = SAVE.equip[cid];
-    if (e && typeof e === 'object') { if (parseInt(e.weapon) === uid || parseInt(e.armor) === uid || parseInt(e.accessory) === uid) return true; }
+    if (e && typeof e === 'object') { for (const k in e) if (parseInt(e[k]) === uid) return true; }
     else if (parseInt(e) === uid) return true;
   }
   return false;
@@ -497,25 +598,29 @@ function autoEquipBestAll() {
   return n;
 }
 
-function makeAllyUnit(charId, slotIndex, syn) {
+function makeAllyUnit(charId, slotIndex, syn, ghost) {
   const c = CH_BY_ID[charId];
   if (!c) return null;
-  const asc = !!SAVE.asc[charId];
-  const gm = gradeMul(charId);
-  const buffs = SAVE.buffs || {};
-  const eb = equipBonus(charId);
-  const starN = Math.min(20, SAVE.stars[charId] || 0);
+  const asc = !ghost && !!SAVE.asc[charId];
+  const gm = ghost ? 1 : gradeMul(charId);
+  const buffs = ghost ? {} : (SAVE.buffs || {});
+  const eb = ghost ? { atk: 0, hp: 0, def: 0, crit: 0, spd: 0, mana: 0, drop: 0, sig: false, hpPct: 0, atkPct: 0 } : equipBonus(charId);
+  const starN = ghost ? 0 : Math.min(20, SAVE.stars[charId] || 0);
   const starMul = 1 + 0.03 * starN;
+  const tb = ghost ? { atk: 1, hp: 1, crit: 0, drop: 0 } : trainingBonus();
+  const cb = ghost ? { atk: 1, hp: 1, crit: 0, drop: 0 } : collectionBonus();
   const gear = eb.atk * syn.gear * gm * (syn.hasSmith ? 1.08 : 1);
   const magicMul = c.range > 40 ? syn.magic : 1;
-  let maxHp = (c.hp * syn.maxHp * gm * (asc ? 1.08 : 1) * (1 + 0.10 * (buffs.hp || 0)) + eb.hp) * (1 + (eb.hpPct || 0)) * starMul;
-  let atk = (c.atk * gm + gear) * syn.atk * magicMul * (asc ? 1.1 : 1) * (1 + 0.08 * (buffs.atk || 0)) * (syn.hasBard ? 1.08 : 1) * (eb.sig ? 1.05 : 1) * starMul;
+  const rangedMul = c.range > 40 ? (syn.ranged || 1) : 1;
+  let maxHp = (c.hp * syn.maxHp * gm * (asc ? 1.08 : 1) * (1 + 0.10 * (buffs.hp || 0)) + eb.hp) * (1 + (eb.hpPct || 0)) * starMul * tb.hp * cb.hp;
+  let atk = (c.atk * gm + gear) * syn.atk * magicMul * rangedMul * (asc ? 1.1 : 1) * (1 + 0.08 * (buffs.atk || 0)) * (syn.hasBard ? 1.08 : 1) * (eb.sig ? 1.05 : 1) * (1 + (eb.atkPct || 0)) * starMul * tb.atk * cb.atk;
   let cdMul = 1 / (syn.atkSpeed * (1 + eb.spd) * (asc && charId === 'hunter' ? 1.25 : 1));
-  let crit = 0.06 + syn.crit + 0.04 * (buffs.crit || 0) + eb.crit;
+  let crit = 0.06 + syn.crit + 0.04 * (buffs.crit || 0) + eb.crit + tb.crit + cb.crit;
   let dmgTakenMul = (charId === 'guardian' ? 0.8 : 1) * (asc && charId === 'paladin' ? 0.88 : 1) * syn.dmgTaken * (syn.hasPaladin ? 0.95 : 1) * (1 - Math.min(0.5, eb.def));
   let speed = c.speed * (c.range > 40 ? 0.8 : 1);
   let range = c.range;
-  let lifesteal = 0;
+  let lifesteal = syn.lifesteal || 0;
+  const rowKey = ghost ? (c.row === 'back' ? 'back' : 'front') : rowOf(charId);
   // ── 캐릭터 고유 패시브 ──
   switch (charId) {
     case 'wanderer': cdMul *= 1 / 1.2; break;
@@ -539,11 +644,15 @@ function makeAllyUnit(charId, slotIndex, syn) {
     }
   }
   cdMul /= (1 + 0.06 * (buffs.spd || 0));
+  // ── 진형 보정: 전열(탱킹) / 중열(균형) / 후열(화력) ──
+  if (rowKey === 'front') { maxHp *= 1.15; dmgTakenMul *= 0.95; }
+  else if (rowKey === 'mid') { atk *= 1.05; cdMul /= 1.05; }
+  else if (rowKey === 'back') { atk *= 1.12; crit += 0.05; dmgTakenMul *= 1.05; }
   maxHp = Math.round(maxHp); atk = Math.round(atk);
   return {
     side: 'ally', charId, key: charId + (asc ? '_asc' : ''),
     name: (asc && c.hidden) ? c.hidden.name : c.name, baseName: c.name, tag: c.tag, role: c.role,
-    slot: slotIndex,
+    slot: slotIndex, rowKey,
     x: 0, y: 0, tx: 0, ty: 0,
     hp: maxHp, maxHp, atk, range,
     cd: c.cd * cdMul,
@@ -552,7 +661,7 @@ function makeAllyUnit(charId, slotIndex, syn) {
     hitFlash: 0, dead: false, deadT: 0, dir: 1, t: rand(0, 3), bob: rand(0, 6),
     slowT: 0, stunT: 0, castT: 0, atkAnim: 0, hurtT: 0,
     mana: rand(0, 34), manaMax: 100, manaRate: rand(0.86, 1.14) * (1 + eb.mana), skillCd: rand(1.0, 2.4), passiveT: rand(0.5, 2.5), hasteT: 0, guardT: 0, atkUpT: 0,
-    crit, dmgTakenMul, lifesteal, dropBonus: eb.drop, sigTag: eb.sig,
+    crit, dmgTakenMul, lifesteal, dropBonus: (eb.drop || 0) + tb.drop + cb.drop, sigTag: eb.sig,
     asc, size: 18, isBoss: false, syn
   };
 }
@@ -590,9 +699,13 @@ function startBattle(mode, opts) {
   };
   G.battle = b;
   const field = LAYOUT.field;
+  if (mode === 'dungeon') {
+    return startDungeon(opts.type || 'goblin');
+  }
   if (mode === 'stage') {
     const info = stageInfo(G.stage);
     b.info = info;
+    b.replay = !!(G.replay && G.stage < SAVE.best);
     // 아군 8
     const team = SAVE.team.filter(id => CH_BY_ID[id]).slice(0, 8);
     team.forEach((id, i) => {
@@ -621,7 +734,7 @@ function startBattle(mode, opts) {
     });
     const syn2 = synergyBonus(opp.deck);
     opp.deck.slice(0, 8).forEach((id, i) => {
-      const u = makeAllyUnit(id, i, syn2);
+      const u = makeAllyUnit(id, i, syn2, true);
       if (u) {
         u.side = 'enemy'; u.dir = -1;
         const pw = opp.power;
@@ -635,19 +748,76 @@ function startBattle(mode, opts) {
   layoutUnits();
   return b;
 }
-function slotPos(side, slotIndex, field, isBoss) {
-  const isFront = slotIndex < 4;
-  const col = isFront ? 0 : 1;
+/* ═════════ 특수 파밍 던전 3종 ═════════ */
+function startDungeon(type) {
+  const def = DUNGEONS[type]; if (!def) return null;
+  const syn = synergyBonus(SAVE.team.filter(id => CH_BY_ID[id]));
+  const best = Math.max(1, SAVE.best || 1);
+  const b = {
+    mode: 'dungeon', t: 0, over: false, result: null, units: [], projectiles: [], fx: [], texts: [], gained: 0, itemsGained: 0,
+    stage: best, syn, info: null, spawnT: 0, wave: 0, introT: 1.1, vsName: def.name,
+    dungeon: { type, def, time: def.time, kills: 0, wave: 0, waves: def.waves, spawnT: 0.8, tier: best, clearT: null }
+  };
+  G.battle = b; G.mode = 'dungeon'; G.dungeonRun = type; G.dungeonResult = null;
+  const field = LAYOUT.field;
+  const team = SAVE.team.filter(id => CH_BY_ID[id]).slice(0, 8);
+  team.forEach((id, i) => { const u = makeAllyUnit(id, i, syn); if (u) { b.units.push(u); placeUnit(u, i, field); } });
+  b.info = {
+    stage: best, isBoss: false, name: def.name, list: [], dropChance: 0.1,
+    scale: Math.pow(1.15, Math.min(18, best - 1)) * 0.85,
+    gold: Math.round((10 + best * 3) * (type === 'goblin' ? 1.7 : 0.75))
+  };
+  spawnDungeonWave(b);
+  layoutUnits();
+  return b;
+}
+function spawnDungeonWave(b) {
+  const d = b.dungeon; if (!d) return;
+  const field = LAYOUT.field, best = d.tier;
+  const push = (e, slot, isBoss) => { if (!e) return; b.units.push(e); placeUnit(e, slot, field, isBoss); };
+  if (d.type === 'goblin') {
+    for (let i = 0; i < 6; i++) {
+      const e = makeEnemyUnit('goblin', 'enemy', b.info, i, false);
+      e.hp = e.maxHp = Math.round(e.maxHp * (0.55 + d.wave * 0.28));
+      e.atk = Math.round(e.atk * 0.7);
+      e.speed = e.speed * 1.25; e.name = '황금 고블린'; e.goldGoblin = true;
+      push(e, i, false);
+    }
+  } else if (d.type === 'mine') {
+    for (let i = 0; i < 6; i++) {
+      const key = i % 2 ? 'skeleton' : 'wolf';
+      const e = makeEnemyUnit(key, 'enemy', b.info, i, false);
+      e.hp = e.maxHp = Math.round(e.maxHp * (1.5 + d.wave * 0.3));
+      e.atk = Math.round(e.atk * 0.75);
+      e.name = i % 2 ? '수정 골렘' : '광석 늑대';
+      push(e, i, false);
+    }
+  } else {
+    const bossDef = BOSSES[(Math.max(0, best - 1)) % BOSSES.length];
+    const info = { stage: 5 + best, boss: bossDef, scale: b.info.scale, gold: b.info.gold };
+    const boss = makeEnemyUnit(null, 'boss', info, 0, true);
+    boss.hp = boss.maxHp = Math.round(boss.maxHp * 1.15);
+    boss.name = bossDef.name + ' · 시련';
+    push(boss, 0, true);
+    for (let i = 0; i < 4; i++) { push(makeEnemyUnit('skeleton', 'enemy', b.info, 1 + i, false), 1 + i, false); }
+  }
+  d.wave++;
+  d.clearT = null;
+  d.spawnT = 0.9;
+}
+function slotPos(side, slotIndex, field, isBoss, rowKey) {
   const rowIdx = slotIndex % 4;
+  const rk = rowKey || (slotIndex < 4 ? 'front' : 'back');
+  const depth = rk === 'front' ? 0 : rk === 'mid' ? 1 : 2;
   let fx, fy;
-  if (side === 'ally') fx = col === 0 ? 0.33 : 0.16;
-  else fx = col === 0 ? 0.67 : 0.84;
+  if (side === 'ally') fx = 0.34 - depth * 0.09;
+  else fx = 0.66 + depth * 0.09;
   if (isBoss) { fx = 0.74; fy = 0.5; }
-  else fy = (LAYOUT.rowYs || [0.2, 0.4, 0.6, 0.81])[rowIdx];
+  else { fx += (rowIdx - 1.5) * 0.012 * (depth + 1); fy = (LAYOUT.rowYs || [0.2, 0.4, 0.6, 0.81])[rowIdx]; }
   return { x: field.x + field.w * fx, y: field.y + field.h * fy };
 }
 function placeUnit(u, slotIndex, field, isBoss) {
-  const p = slotPos(u.side, slotIndex, field, isBoss);
+  const p = slotPos(u.side, slotIndex, field, isBoss, u.rowKey);
   u.x = p.x; u.y = p.y;
   u.homeX = p.x; u.homeY = p.y;
 }
@@ -655,7 +825,7 @@ function layoutUnits() {
   if (!G.battle) return;
   const field = LAYOUT.field;
   for (const u of G.battle.units) {
-    const p = slotPos(u.side, u.slot, field, u.isBoss);
+    const p = slotPos(u.side, u.slot, field, u.isBoss, u.rowKey);
     if (u.dead) { u.x = p.x; u.y = p.y; continue; }
     if (u.homeX == null) { u.x = p.x; u.y = p.y; }
     u.homeX = p.x; u.homeY = p.y;
@@ -665,7 +835,7 @@ function rescaleBattle() {
   if (!G.battle) return;
   const field = LAYOUT.field;
   for (const u of G.battle.units) {
-    const p = slotPos(u.side, u.slot, field, u.isBoss);
+    const p = slotPos(u.side, u.slot, field, u.isBoss, u.rowKey);
     if (u.homeX == null) { u.x = p.x; u.y = p.y; }
     else {
       const dx = u.x - u.homeX, dy = u.y - u.homeY;
@@ -892,8 +1062,23 @@ function updateBattle(dt) {
   for (const u of b.units) {
     if (!u.dead && u.hp <= 0) { u.dead = true; u.deadT = 0; onUnitDeath(b, u); }
   }
+  // 던전: 웨이브 진행 / 제한시간 종료 처리
+  if (b.mode === 'dungeon' && b.dungeon && !b.over) {
+    const d = b.dungeon;
+    if (aliveOf(b, 'ally').length > 0 && aliveOf(b, 'enemy').length === 0) {
+      if (d.wave < d.waves) {
+        d.spawnT -= dt;
+        if (d.spawnT <= 0) spawnDungeonWave(b);
+      } else {
+        if (d.clearT == null) d.clearT = 0.75;
+        d.clearT -= dt;
+        if (d.clearT <= 0) { endBattle(b, true); return; }
+      }
+    }
+    if (b.t >= d.time) { endBattle(b, true); return; }
+  }
   // 무승부 방지: 45초 경과 시 잔존 체력 비율로 판정
-  if (!b.over && b.t > 45) {
+  if (!b.over && b.mode !== 'dungeon' && b.t > 45) {
     const hpA = b.units.filter(u => u.side === 'ally' && !u.dead).reduce((a, u) => a + u.hp / u.maxHp, 0);
     const hpE = b.units.filter(u => u.side === 'enemy' && !u.dead).reduce((a, u) => a + u.hp / u.maxHp, 0);
     endBattle(b, hpA >= hpE);
@@ -902,7 +1087,8 @@ function updateBattle(dt) {
   // 승패
   if (!b.over) {
     const a = aliveOf(b, 'ally').length, e = aliveOf(b, 'enemy').length;
-    if (e === 0) endBattle(b, true);
+    if (b.mode === 'dungeon') { if (a === 0) endBattle(b, false); }
+    else if (e === 0) endBattle(b, true);
     else if (a === 0) endBattle(b, false);
   }
 }
@@ -1498,18 +1684,20 @@ function onUnitDeath(b, u) {
   if (u.side === 'enemy') {
     // 골드 드랍
     const info = b.info || { gold: 6, stage: 1 };
-    const teamGold = (b.mode === 'stage' && SAVE.team.includes('pirateCaptain')) ? 1.5 : 1;
-    const gold = Math.round((info.gold || 6) * (u.isBoss ? 6 : 1) * rand(0.8, 1.2) * teamGold);
+    const teamGold = ((b.mode === 'stage' && SAVE.team.includes('pirateCaptain')) ? 1.5 : 1) * (b.syn && b.syn.goldMul ? b.syn.goldMul : 1);
+    let gold = Math.round((info.gold || 6) * (u.isBoss ? 6 : 1) * rand(0.8, 1.2) * teamGold);
+    if (u.goldGoblin) gold = Math.round(gold * 1.8);
     SAVE.gold += gold; SAVE.totalGold += gold; b.gained += gold;
     G.drops.push({ kind: 'gold', x: u.x, y: u.y - 8, tx: V.w - 60, ty: 12, t: 0, val: gold, done: false });
+    if (b.mode === 'dungeon' && b.dungeon) b.dungeon.kills++;
     // 네크로맨서 패시브: 처치 시 아군 전체 회복
     if (b.mode === 'stage' && SAVE.team.includes('necromancer')) {
       const pct = SAVE.asc.necromancer ? 0.12 : 0.06;
       for (const a of aliveOf(b, 'ally')) if (!a.dead) a.hp = Math.min(a.maxHp, a.hp + Math.round(a.maxHp * pct));
     }
-    // 아이템 드랍
+    // 아이템 드랍 (던전은 보스 탑만 상시 드랍)
     const dropChance = u.isBoss ? 1 : 0.06;
-    if (Math.random() < dropChance) {
+    if ((b.mode !== 'dungeon' || (b.dungeon && b.dungeon.type === 'tower')) && Math.random() < dropChance) {
       let rar = 0;
       const r = Math.random() + (u.isBoss ? 0.5 : 0) + (b.stage * 0.006);
       if (r > 1.42) rar = 5; else if (r > 1.2) rar = 4; else if (r > 0.98) rar = 3; else if (r > 0.72) rar = 2; else if (r > 0.4) rar = 1;
@@ -1538,14 +1726,22 @@ function addFx(b, f) { if (f.t == null) f.t = 0; if (f.delay == null) f.delay = 
 function endBattle(b, win) {
   b.over = true;
   b.result = win ? 'win' : 'lose';
+  if (b.mode === 'dungeon') {
+    endDungeon(b, win);
+    return;
+  }
   if (b.mode === 'stage') {
     if (win) {
-      G.stage++;
-      SAVE.best = Math.max(SAVE.best, G.stage);
-      SAVE.stage = G.stage;
+      if (!b.replay) {
+        G.stage++;
+        SAVE.best = Math.max(SAVE.best, G.stage);
+        SAVE.stage = G.stage;
+      } else {
+        msg('반복 파밍 클리어!', '#8fdc6a', '스테이지 ' + G.stage + ' — 다시 도전합니다');
+      }
       G.lastWinner = 'win';
       // 스테이지 클리어 보상: 장비 상자·영웅 영입권·공명 정수 + 3~5스테이지마다 전술 보상 선택
-      grantStageRewards(b.info);
+      grantStageRewards(b.info, !!b.replay);
       if (SAVE.best >= 20) checkAscend('necromancer', 'stage');
       if (b.info.isBoss) {
         SAVE.bossKills++;
@@ -1583,6 +1779,111 @@ function endBattle(b, win) {
     G.screen = 'arena';
   }
   writeSave();
+}
+/* ═════════ 던전 보상 정산 ═════════ */
+function endDungeon(b, win) {
+  const d = b.dungeon; if (!d) return;
+  const tier = d.tier;
+  const f = LAYOUT.field;
+  const rx = () => f.x + f.w * rand(0.55, 0.86);
+  const ry = () => f.y + f.h * rand(0.2, 0.86);
+  const res = { type: d.type, win: !!win, kills: d.kills, gold: 0, essence: 0, tickets: 0, shards: 0, items: [], sig: null };
+  if (win) {
+    if (d.type === 'goblin') {
+      const bonus = Math.round((60 + tier * 14 + d.kills * (8 + tier * 2)) * (b.syn && b.syn.goldMul ? b.syn.goldMul : 1));
+      res.gold = bonus; SAVE.gold += bonus; SAVE.totalGold += bonus; b.gained += bonus;
+      spawnLoot('gold', { amount: bonus }, rx(), ry(), { hold: 0.6 });
+      if (d.kills >= 8) { const sh = 1 + Math.floor(tier / 4); res.shards = sh; spawnLoot('shard', { amount: sh }, rx(), ry(), { hold: 0.85 }); }
+    } else if (d.type === 'mine') {
+      const ess = 6 + Math.floor(tier * 0.8) + d.kills;
+      res.essence = ess; spawnLoot('essence', { amount: ess }, rx(), ry(), { hold: 0.6 });
+      const tk = 1 + (d.kills >= 8 ? 1 : 0) + (Math.random() < 0.35 ? 1 : 0);
+      res.tickets = tk; spawnLoot('ticket', { amount: tk }, rx(), ry(), { hold: 0.8 });
+      const sh = 3 + Math.floor(tier / 3) + Math.floor(d.kills / 3);
+      res.shards = sh; spawnLoot('shard', { amount: sh }, rx(), ry(), { hold: 0.7 });
+      for (let i = 0; i < 2; i++) { const it = makeItem(randi(1, 3)); res.items.push(it); spawnLoot('item', { item: it }, rx(), ry(), { hold: 0.95 + i * 0.2 }); }
+    } else {
+      for (let i = 0; i < 3; i++) {
+        let it = null;
+        const sigChance = i === 0 ? 0.4 : 0.18;
+        if (Math.random() < sigChance) {
+          const owned = Object.keys(SAVE.roster).filter(id => CH_BY_ID[id]);
+          const cid = owned.length ? owned[Math.floor(Math.random() * owned.length)] : 'wanderer';
+          it = makeSigWeapon(cid, randi(4, 5));
+          if (it && !res.sig) res.sig = it;
+        }
+        if (!it) it = makeItem(randi(3, 5), {});
+        res.items.push(it);
+        spawnLoot('item', { item: it }, rx(), ry(), { hold: 0.9 + i * 0.25 });
+      }
+      const sh = 4 + Math.floor(tier / 2); res.shards = sh; spawnLoot('shard', { amount: sh }, rx(), ry(), { hold: 0.75 });
+      const ess = 4 + Math.floor(tier / 3); res.essence = ess; spawnLoot('essence', { amount: ess }, rx(), ry(), { hold: 0.95 });
+    }
+    SFX.victory && SFX.victory();
+  } else {
+    SFX.lose && SFX.lose();
+  }
+  G.dungeonResult = Object.assign({ t: 0 }, res);
+  writeSave();
+}
+function leaveDungeon() {
+  G.dungeonResult = null; G.dungeonRun = null; G.mode = 'stage'; G.screen = 'battle';
+  startBattle('stage');
+}
+/* ═════════ 장비 강화 · 마법부여 · 훈련소 ═════════ */
+function doEnhance(uid) {
+  const it = SAVE.inv.find(i => i.uid === uid);
+  if (!it) return null;
+  if ((it.plus || 0) >= MAX_PLUS) { msg('최대 강화 단계', '#ffd76a', '+' + MAX_PLUS + ' 달성'); SFX.deny && SFX.deny(); return null; }
+  const cost = enhanceCost(it);
+  if (SAVE.gold < cost.gold || (SAVE.shards || 0) < cost.shard) {
+    msg('재화 부족', '#ff9a9a', '필요 ' + cost.gold + 'G · 연성 파편 ' + cost.shard); SFX.deny && SFX.deny(); return null;
+  }
+  SAVE.gold -= cost.gold; SAVE.shards = (SAVE.shards || 0) - cost.shard;
+  const rate = enhanceRate(it);
+  const ok = Math.random() < rate;
+  if (ok) it.plus = (it.plus || 0) + 1;
+  writeSave();
+  if (typeof refreshBattleTeam === 'function') refreshBattleTeam();
+  if (ok) { SFX.enhance && SFX.enhance(true, it.plus); msg('강화 성공! +' + it.plus, '#8fdc6a', itemStatText(it, G.selectedChar)); }
+  else { SFX.enhance && SFX.enhance(false, it.plus); msg('강화 실패… +' + (it.plus || 0) + ' 유지', '#ff9a9a', '다시 도전! (' + Math.round(rate * 100) + '% 성공)'); }
+  return { ok, plus: it.plus, cost, rate };
+}
+function doReroll(uid) {
+  const it = SAVE.inv.find(i => i.uid === uid);
+  if (!it) return null;
+  const cost = rerollCost(it);
+  if (SAVE.gold < cost.gold || (SAVE.shards || 0) < cost.shard) {
+    msg('재화 부족', '#ff9a9a', '필요 ' + cost.gold + 'G · 연성 파편 ' + cost.shard); SFX.deny && SFX.deny(); return null;
+  }
+  SAVE.gold -= cost.gold; SAVE.shards = (SAVE.shards || 0) - cost.shard;
+  const r = rerollItemStats(it);
+  writeSave();
+  if (typeof refreshBattleTeam === 'function') refreshBattleTeam();
+  SFX.enchant && SFX.enchant();
+  msg('마법부여 완료', '#b26bf0', '→ ' + r.after);
+  return r;
+}
+function trainingUp(key) {
+  const def = TRAINING[key]; if (!def) return null;
+  if (!SAVE.training) SAVE.training = { atk: 0, hp: 0, crit: 0, drop: 0 };
+  const lv = SAVE.training[key] || 0;
+  if (lv >= def.max) { SFX.deny && SFX.deny(); msg('최대 레벨', '#ffd76a'); return null; }
+  const cost = trainingCost(key, lv);
+  if (SAVE.gold < cost) { msg('골드 부족', '#ff9a9a', '필요 ' + cost + 'G'); SFX.deny && SFX.deny(); return null; }
+  SAVE.gold -= cost; SAVE.training[key] = lv + 1;
+  writeSave();
+  if (typeof refreshBattleTeam === 'function') refreshBattleTeam();
+  SFX.enhance && SFX.enhance(true, lv + 1);
+  return lv + 1;
+}
+function startFarmStage(stage) {
+  const best = Math.max(1, SAVE.best || 1);
+  const s = Math.max(1, Math.min(best, stage | 0 || best));
+  G.stage = s; G.replay = s < best; G.mode = 'stage';
+  G.screen = 'battle'; G.rosterOpen = false; G.selectedChar = null; G.dungeonResult = null;
+  startBattle('stage');
+  return s;
 }
 
 /* ═════════ 캐릭터 각성 ═════════ */
@@ -1735,14 +2036,15 @@ function lootTargetPos(kind) {
   if (kind === 'gold') return { x: V.w - 52, y: 6 };
   if (kind === 'essence') return { x: V.w - 78, y: 6 };
   if (kind === 'ticket') return { x: V.w - 104, y: 6 };
-  return { x: V.w - 130, y: 6 };
+  if (kind === 'shard') return { x: V.w - 126, y: 6 };
+  return { x: V.w - 150, y: 6 };
 }
 function spawnLoot(kind, data, x, y, opt) {
   opt = opt || {};
   const f = LAYOUT.field;
   const it = data && data.item;
   const rarity = it ? it.rarity : (opt.rarity || 0);
-  const col = kind === 'gold' ? '#ffd76a' : kind === 'essence' ? '#b26bf0' : kind === 'ticket' ? '#ffe27a' : (it ? RAR[it.rarity].col : '#ffffff');
+  const col = kind === 'gold' ? '#ffd76a' : kind === 'essence' ? '#b26bf0' : kind === 'ticket' ? '#ffe27a' : kind === 'shard' ? '#7fe8ff' : (it ? RAR[it.rarity].col : '#ffffff');
   G.loot.push({
     kind, data: data || {}, item: it || null,
     x: clamp(x, f.x + 12, f.x + f.w - 12), y: clamp(y, f.y + 16, f.y + f.h - 6),
@@ -1760,9 +2062,10 @@ function updateLoot(dt) {
       l.absorbed = true; l.absorbT = 0; l.sx = l.x; l.sy = l.y;
       const tp = lootTargetPos(l.kind); l.tx = tp.x; l.ty = tp.y;
       // 흡수되는 순간 실제 지급
-      if (l.kind === 'gold') { SAVE.gold += l.data.amount || 0; G.toast.push({ text: '+' + (l.data.amount || 0) + 'G', col: '#ffd76a', t: 0 }); }
-      else if (l.kind === 'essence') { SAVE.essence = (SAVE.essence || 0) + (l.data.amount || 0); G.toast.push({ text: '공명 정수 +' + (l.data.amount || 0), col: '#d38bff', t: 0 }); }
-      else if (l.kind === 'ticket') { SAVE.tickets = (SAVE.tickets || 0) + (l.data.amount || 0); G.toast.push({ text: '영입권 +' + (l.data.amount || 0), col: '#ffd76a', t: 0 }); }
+      if (l.kind === 'gold') { SAVE.gold += l.data.amount || 0; G.toast.push({ text: '+' + (l.data.amount || 0) + 'G', col: '#ffd76a', t: 0 }); SFX.coin && SFX.coin(); }
+      else if (l.kind === 'essence') { SAVE.essence = (SAVE.essence || 0) + (l.data.amount || 0); G.toast.push({ text: '공명 정수 +' + (l.data.amount || 0), col: '#d38bff', t: 0 }); SFX.essence && SFX.essence(); }
+      else if (l.kind === 'ticket') { SAVE.tickets = (SAVE.tickets || 0) + (l.data.amount || 0); G.toast.push({ text: '영입권 +' + (l.data.amount || 0), col: '#ffd76a', t: 0 }); SFX.ticket && SFX.ticket(); }
+      else if (l.kind === 'shard') { SAVE.shards = (SAVE.shards || 0) + (l.data.amount || 0); G.toast.push({ text: '연성 파편 +' + (l.data.amount || 0), col: '#7fe8ff', t: 0 }); SFX.shard && SFX.shard(); }
       else if (l.kind === 'item' && l.item) {
         SAVE.inv.push(l.item);
         if (SAVE.inv.length > 44) {
@@ -1827,25 +2130,28 @@ function rollChestItem(stage, isBoss, minRar) {
   }
   return makeItem(rar);
 }
-function grantStageRewards(info) {
+function grantStageRewards(info, replayBoost) {
   if (!info) return;
   const stage = info.stage, isBoss = !!info.isBoss;
   const f = LAYOUT.field;
   const rx = () => f.x + f.w * rand(0.55, 0.86);
   const ry = () => f.y + f.h * rand(0.2, 0.86);
+  const boost = replayBoost ? 1.25 : 1;
   // 1) 클리어 골드
-  const gold = Math.round((info.gold || 6) * 2.4 + stage * 4);
+  const gold = Math.round(((info.gold || 6) * 2.4 + stage * 4) * boost);
   spawnLoot('gold', { amount: gold }, rx(), ry(), { hold: 0.75 });
-  // 2) 장비 (보스 2개 / 일반 1개)
-  const n = isBoss ? 2 : 1;
+  // 2) 장비 (보스 2개 / 일반 1개 / 반복 파밍 시 1개 추가)
+  const n = (isBoss ? 2 : 1) + (replayBoost && !isBoss && Math.random() < 0.35 ? 1 : 0);
   for (let i = 0; i < n; i++) {
     const it = rollChestItem(stage, isBoss);
     spawnLoot('item', { item: it }, rx(), ry(), { hold: 0.95 + i * 0.25 });
   }
   // 3) 영웅 영입권 (보스·3스테이지마다 확정 + 일반 22%)
-  if (isBoss || stage % 3 === 0 || Math.random() < 0.22) spawnLoot('ticket', { amount: 1 }, rx(), ry(), { hold: 1.0 });
-  // 4) 공명 정수 (보스 확정 / 일반 65%)
-  if (isBoss || Math.random() < 0.65) spawnLoot('essence', { amount: 2 + Math.floor(stage / 4) + randi(0, 2) }, rx(), ry(), { hold: 0.85 });
+  if (isBoss || stage % 3 === 0 || Math.random() < (replayBoost ? 0.34 : 0.22)) spawnLoot('ticket', { amount: 1 }, rx(), ry(), { hold: 1.0 });
+  // 4) 공명 정수 (보스 확정 / 일반 65% / 반복 100%)
+  if (isBoss || replayBoost || Math.random() < 0.65) spawnLoot('essence', { amount: 2 + Math.floor(stage / 4) + randi(0, 2) }, rx(), ry(), { hold: 0.85 });
+  // 5) 연성 파편 (보스 확정 / 일반 45%)
+  if (isBoss || Math.random() < 0.45) spawnLoot('shard', { amount: 1 + Math.floor(stage / 5) + (isBoss ? 1 : 0) }, rx(), ry(), { hold: 0.9 });
   writeSave();
 }
 function updateRewards(dt) {

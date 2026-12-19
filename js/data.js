@@ -315,6 +315,65 @@ const CHARS = [
 const CH_BY_ID = {};
 CHARS.forEach(c => { CH_BY_ID[c.id] = c; });
 
+/* ══════════ 종족 · 직업 시너지 · 진형 · 훈련소 · 던전 (라운드 확장) ══════════ */
+const CHAR_SPECIES = {
+  wanderer: 'human', dragonKnight: 'dragon', twinBlade: 'human', desertAssassin: 'human', bard: 'human', dragonborn: 'dragon', pirateCaptain: 'human',
+  guardian: 'human', paladin: 'angel', smith: 'human', stoneGolem: 'construct', abyssWarden: 'undead', clockwork: 'construct',
+  moonElf: 'elf', saintess: 'angel', blossomDancer: 'spirit', valkyrie: 'angel', siren: 'spirit',
+  catRogue: 'beast', babyDragon: 'dragon', pumpkinFairy: 'spirit', gumiho: 'beast',
+  shadowNinja: 'human', bloodAssassin: 'undead', steampunkGunner: 'human',
+  pyromancer: 'human', frostQueen: 'spirit', necromancer: 'undead', vampireCount: 'undead', fallenAngel: 'undead'
+};
+CHARS.forEach(c => { c.species = CHAR_SPECIES[c.id] || 'human'; });
+const SPECIES = {
+  human:     { name: '인간',   col: '#ffd76a', tiers: [2, 4], desc: ['골드 획득 +12%', '골드 획득 +30%, 공격력 +6%'] },
+  elf:       { name: '엘프',   col: '#9fe08a', tiers: [2, 3], desc: ['치명타 +10%', '치명타 +22%, 공격속도 +8%'] },
+  dragon:    { name: '용족',   col: '#7fe0a8', tiers: [2, 3], desc: ['최대 체력 +12%', '최대 체력 +28%, 공격력 +10%'] },
+  beast:     { name: '수인',   col: '#ffb86a', tiers: [2, 3], desc: ['공격속도 +10%', '공격속도 +22%'] },
+  undead:    { name: '언데드', col: '#c08aff', tiers: [2, 3], desc: ['흡혈 5%', '흡혈 12%, 공격력 +8%'] },
+  spirit:    { name: '정령',   col: '#8ff7ff', tiers: [2, 3], desc: ['마법 피해 +18%', '마법 피해 +40%'] },
+  construct: { name: '거신',   col: '#c8d2e2', tiers: [2],    desc: ['받는 피해 -8%'] },
+  angel:     { name: '천사',   col: '#fff2a0', tiers: [2],    desc: ['회복량 +25%, 받는 피해 -5%'] }
+};
+const ROLE_SYNERGY = {
+  '전사':   { col: '#ff9a7a', tiers: [2, 3], desc: ['공격력 +7%', '공격력 +16%, 공격속도 +6%'] },
+  '탱커':   { col: '#8fd0ff', tiers: [2, 3], desc: ['받는 피해 -7%', '받는 피해 -15%, 최대 체력 +8%'] },
+  '암살자': { col: '#b0b8d8', tiers: [2, 3], desc: ['치명타 +9%', '치명타 +20%, 공격속도 +6%'] },
+  '궁수':   { col: '#9fe08a', tiers: [2, 3], desc: ['원거리 공격력 +10%', '원거리 공격력 +24%'] },
+  '마법사': { col: '#c39bff', tiers: [2, 3], desc: ['마법 피해 +14%', '마법 피해 +32%'] },
+  '사제':   { col: '#ffd6ea', tiers: [2, 3], desc: ['회복량 +25%', '회복량 +55%, 받는 피해 -5%'] },
+  '성기사': { col: '#ffe27a', tiers: [2, 3], desc: ['받는 피해 -5%, 회복량 +12%', '받는 피해 -10%, 회복량 +28%'] }
+};
+const ROWS = {
+  front: { name: '전열', col: '#ff9a7a', desc: '체력 +15% · 받는 피해 -5%' },
+  mid:   { name: '중열', col: '#ffd76a', desc: '공격력 +5% · 공격속도 +5%' },
+  back:  { name: '후열', col: '#8fd0ff', desc: '공격력 +12% · 치명 +5% · 받는 피해 +5%' }
+};
+const ROW_ORDER = ['front', 'mid', 'back'];
+const TRAINING = {
+  atk:  { name: '공격력 단련', desc: '파티 전체 공격력 +1.5% / 레벨', col: '#ff9a7a', max: 30, base: 120 },
+  hp:   { name: '체력 단련',   desc: '파티 전체 체력 +1.5% / 레벨',   col: '#8fd0ff', max: 30, base: 120 },
+  crit: { name: '치명 단련',   desc: '파티 전체 치명타 +0.4% / 레벨', col: '#ffe27a', max: 30, base: 160 },
+  drop: { name: '수집 단련',   desc: '파티 전체 드롭률 +1% / 레벨',   col: '#d38bff', max: 30, base: 200 }
+};
+const TRAIN_KEYS = ['atk', 'hp', 'crit', 'drop'];
+function trainingCost(key, lv) {
+  const def = TRAINING[key];
+  return Math.round((def ? def.base : 150) * Math.pow(1.32, lv || 0) * 0.1) * 10;
+}
+const DUNGEONS = {
+  goblin: { id: 'goblin', name: '황금 고블린 소굴', icon: '🪙', col: '#ffd76a', time: 24, waves: 3,
+    desc: '제한시간 안에 황금 고블린 떼를 사냥해 골드를 대량 획득', reward: '골드 대량',
+    detail: ['황금 고블린 3웨이브 · 처치할수록 골드 폭발', '시간 종료·전멸 시 획득 골드를 한 번에 정산', '8마리 이상 처치 시 연성 파편 보너스'] },
+  mine:   { id: 'mine',   name: '영혼석 광산', icon: '💎', col: '#8ff7ff', time: 30, waves: 2,
+    desc: '광산 수정 골렘을 부숴 영입권 · 공명 정수 · 연성 파편 집중 수급', reward: '영입권 · 정수 · 파편',
+    detail: ['수정 골렘 · 광석 늑대 2웨이브', '공명 정수 · 영웅 영입권 · 연성 파편 집중', '장비 2개 확정 드롭'] },
+  tower:  { id: 'tower',  name: '시련의 탑 · 보스 토벌전', icon: '⚔️', col: '#ff9a7a', time: 45, waves: 1,
+    desc: '고등급 장비와 ★전용 무기가 높은 확률로 드롭되는 보스 토벌전', reward: '고등급 장비 · ★전용 무기',
+    detail: ['보스 + 졸개 4명과의 정면 결전', '3~5등급 장비 3개 확정 드롭', '★전용 무기 최대 40% 확률 드롭'] }
+};
+const DUNGEON_ORDER = ['goblin', 'mine', 'tower'];
+
 /* ══════════ 30종 캐릭터 2D 일러스트 외형 (ART 렌더러) ══════════ */
 const CHAR_ART = {
   wanderer: { h: 33, build: 'hero', skin: '#f1c39a', skinD: '#c98f68', eye: '#2f5fa8', brow: 'sharp', hair: '#4a1d24', hair2: '#7a3034', hs: 'spiky', c1: '#8c3131', c2: '#2b2438', c3: '#d9a441', body: 'leather', armor: '#c7ccd8', shoulder: '#b9bfcc', cape: '#d33b3b', capeLen: 0.85, scarf: '#d33b3b', wcol: '#e8eef8', wcol2: '#d9a441', mouthSmile: false },
@@ -429,7 +488,43 @@ const ACC_STATS = {
   drop: { name: '드롭', w: 0.8 }
 };
 const ACC_KEYS = Object.keys(ACC_STATS);
-const SLOT_NAME = { weapon: '무기', armor: '방어구', accessory: '장신구' };
+/* ── 추가 슬롯: 공명석 · 유물 ── */
+const RES_TYPES = { gem: { name: '혼의 수정' }, orb: { name: '공명 구슬' }, sigil: { name: '각인 룬' }, core: { name: '영혼 핵' } };
+const RES_KEYS = Object.keys(RES_TYPES);
+const RELIC_TYPES = { grail: { name: '성배' }, crown: { name: '왕관' }, feather: { name: '깃털' }, heart: { name: '심장' } };
+const RELIC_KEYS = Object.keys(RELIC_TYPES);
+const SLOT_NAME = { weapon: '무기', armor: '방어구', accessory: '장신구', resonance: '공명석', relic: '유물' };
+const SLOT_ORDER = ['weapon', 'armor', 'accessory', 'resonance', 'relic'];
+const MAX_PLUS = 15;
+/* 장비 강화(+1~+15) 배율: +1마다 +7%, 5강마다 추가 +5% */
+function enhMul(it) { const p = Math.max(0, Math.min(MAX_PLUS, (it && it.plus) || 0)); return 1 + 0.07 * p + 0.05 * Math.floor(p / 5); }
+function itemAtk(it) { return it && it.atk != null ? Math.round(it.atk * enhMul(it)) : 0; }
+function itemHp(it) { return it && it.hp != null ? Math.round(it.hp * enhMul(it)) : 0; }
+function itemVal(it) { return ((it && it.val) || 0) * (1 + 0.05 * ((it && it.plus) || 0)); }
+function itemAtkPct(it) { return ((it && it.atkPct) || 0) * (1 + 0.04 * ((it && it.plus) || 0)); }
+function itemHpPct(it) { return ((it && it.hpPct) || 0) * (1 + 0.04 * ((it && it.plus) || 0)); }
+/* 강화 성공 확률: +1~+3 확정 이후 점차 하락 (실패해도 하락/파괴 없음) */
+const ENH_RATE = [1, 1, 0.98, 0.94, 0.88, 0.82, 0.76, 0.68, 0.60, 0.52, 0.46, 0.40, 0.34, 0.30, 0.26, 0.22];
+function enhanceRate(it) {
+  let p = ENH_RATE[Math.max(0, Math.min(MAX_PLUS, (it && it.plus) || 0))];
+  if (p == null) p = 0.22;
+  if (typeof SAVE !== 'undefined' && SAVE) {
+    if (SAVE.team && SAVE.team.includes('smith')) p += 0.03;
+    if (SAVE.asc && SAVE.asc.smith) p += 0.03;
+  }
+  return Math.min(1, p);
+}
+function enhanceCost(it) {
+  const plus = (it && it.plus) || 0, rar = (it && it.rarity) || 0;
+  return {
+    gold: Math.round((40 + rar * 55 + plus * plus * 1.6 + plus * rar * 10) * (1 + plus * 0.1)),
+    shard: 1 + Math.floor(plus / 3) + Math.floor(rar / 2)
+  };
+}
+function rerollCost(it) {
+  const rar = (it && it.rarity) || 0;
+  return { gold: Math.round(80 + rar * 70 + ((it && it.plus) || 0) * 12), shard: 2 + Math.floor(rar / 2) };
+}
 
 /* 30종 캐릭터별 ★전용 무기 (낮은 확률 드롭 · 장착 시 +35% + 특수효과) */
 const SIG_WEAPONS = {
@@ -491,6 +586,22 @@ const NAME_ADJ = {
     ['룬이 새겨진', '붉은 성전의', '심록 수호의', '백은 기사의', '폭풍 서약의'],
     ['불멸의', '심연의', '천년 서리의', '황금 성좌의', '종말의 새벽'],
     ['멸망의 별을 삼킨', '태초의 혼을 담은', '신의 눈물이 깃든', '영겁의 심연', '천상의 성배']
+  ],
+  resonance: [
+    ['흐릿한', '금 간', '어두운', '탁한', '작은'],
+    ['빛나는', '맑은', '갓 깎은', '단단한', '맥박 뛰는'],
+    ['정예 기사의', '은빛 사냥꾼의', '왕국 근위의', '용병단의', '푸른 서약의'],
+    ['룬이 새겨진', '붉은 성전의', '심록 수호의', '백은 기사의', '폭풍 서약의'],
+    ['불멸의', '심연의', '천년 서리의', '황금 성좌의', '종말의 새벽'],
+    ['멸망의 별을 삼킨', '태초의 혼을 담은', '신의 눈물이 깃든', '영겁의 심연', '천상의 공명']
+  ],
+  relic: [
+    ['닳은', '금 간', '잊힌', '작은', '오래된'],
+    ['빛나는', '단단한', '보강된', '정제된', '고대의'],
+    ['정예 기사의', '은빛 사냥꾼의', '왕국 근위의', '용병단의', '푸른 서약의'],
+    ['룬이 새겨진', '붉은 성전의', '심록 수호의', '백은 기사의', '폭풍 서약의'],
+    ['불멸의', '심연의', '천년 서리의', '황금 성좌의', '종말의 새벽'],
+    ['멸망의 별을 삼킨', '태초의 혼을 담은', '신의 유물', '영겁의 심연', '천상의 성물']
   ]
 };
 const NAME_NOUN = {
@@ -510,7 +621,15 @@ const NAME_NOUN = {
   ring: ['나무 반지', '은 반지', '반지', '반지', '성좌의 반지', '영겁의 반지'],
   amulet: ['뼈 목걸이', '은 목걸이', '목걸이', '목걸이', '용의 눈 목걸이', '신의 눈물 목걸이'],
   charm: ['천 부적', '나무 부적', '부적', '부적', '심연 부적', '불멸의 부적'],
-  idol: ['유리 구슬', '현자 구슬', '구슬', '구슬', '혼의 구슬', '태초의 구슬']
+  idol: ['유리 구슬', '현자 구슬', '구슬', '구슬', '혼의 구슬', '태초의 구슬'],
+  gem: ['혼의 수정', '빛의 수정', '수정', '수정', '성좌의 수정', '태초의 수정'],
+  orb: ['공명 구슬', '빛나는 구슬', '구슬', '구슬', '심연의 구슬', '천상의 구슬'],
+  sigil: ['각인 룬', '고대 룬', '룬', '룬', '용의 룬', '신의 룬'],
+  core: ['영혼 핵', '작은 핵', '핵', '핵', '거인의 핵', '불멸의 핵'],
+  grail: ['낡은 성배', '은 성배', '성배', '성배', '황금 성배', '천상의 성배'],
+  crown: ['잎사귀 관', '은 관', '왕관', '왕관', '별빛 왕관', '신의 왕관'],
+  feather: ['작은 깃', '빛깔 깃', '깃털', '깃털', '천사의 깃털', '태초의 날개'],
+  heart: ['돌 심장', '수정 심장', '심장', '심장', '용의 심장', '불멸의 심장']
 };
 function itemName(slot, type, rarity, awaken) {
   const tier = Math.min(5, rarity);
@@ -526,24 +645,27 @@ function makeSigWeapon(charId, rarity) {
   const c = CH_BY_ID[charId];
   if (!c) return null;
   const rar = Math.max(4, Math.min(5, rarity == null ? 4 : rarity));
-  return {
-    uid: UID++, slot: 'weapon', type: c.weapon, rarity: rar, awaken: true, sig: true, starFor: charId,
+  const it = {
+    uid: UID++, slot: 'weapon', type: c.weapon, rarity: rar, awaken: true, sig: true, starFor: charId, plus: 0,
     atk: Math.round((6 + rar * 9) * 1.12 + 10 + rar * 2),
     crit: Math.round((0.06 + rar * 0.01) * 100) / 100,
     name: SIG_WEAPONS[charId] || ('★' + c.name + '의 전용 무기'), isNew: true
   };
+  if (typeof SAVE !== 'undefined' && SAVE && SAVE.sigSeen) SAVE.sigSeen[charId] = 1;
+  return it;
 }
 function makeItem(rarity, opts) {
   opts = opts || {};
   let slot = opts.slot;
   if (!slot) {
     if (opts.type && WTYPE[opts.type]) slot = 'weapon';
-    else { const r0 = Math.random(); slot = r0 < 0.45 ? 'weapon' : r0 < 0.75 ? 'armor' : 'accessory'; }
+    else {
+      const r0 = Math.random();
+      slot = r0 < 0.36 ? 'weapon' : r0 < 0.60 ? 'armor' : r0 < 0.78 ? 'accessory' : r0 < 0.90 ? 'resonance' : 'relic';
+    }
   }
   const awaken = Math.random() < (0.08 + rarity * 0.06);
-  const prefix = awaken ? PREFIX[Math.floor(Math.random() * PREFIX.length)] : null;
-  const tierName = ['낡은', '단단한', '빛나는', '고대의', '왕실', '신화의'][rarity];
-  const it = { uid: UID++, slot, rarity, awaken: !!awaken, isNew: true };
+  const it = { uid: UID++, slot, rarity, awaken: !!awaken, plus: 0, isNew: true };
   if (slot === 'weapon') {
     const type = opts.type || WKEYS[Math.floor(Math.random() * WKEYS.length)];
     it.type = type;
@@ -556,6 +678,23 @@ function makeItem(rarity, opts) {
     it.hp = Math.round((24 + rarity * 22) * (0.85 + Math.random() * 0.3) + (awaken ? 10 + rarity * 4 : 0));
     it.def = Math.round((0.02 + rarity * 0.012 + (awaken ? 0.01 : 0)) * 1000) / 1000;
     it.name = itemName('armor', type, rarity, it.awaken);
+  } else if (slot === 'resonance') {
+    const type = opts.type || RES_KEYS[Math.floor(Math.random() * RES_KEYS.length)];
+    const stat = opts.stat || ['mana', 'spd', 'crit'][Math.floor(Math.random() * 3)];
+    it.type = type; it.stat = stat;
+    const base = 0.06 + rarity * 0.03 + (awaken ? 0.02 : 0);
+    it.val = Math.round(base * (stat === 'crit' ? 0.55 : stat === 'spd' ? 0.8 : 1) * 100) / 100;
+    it.crit = Math.round((0.015 + rarity * 0.006 + (awaken ? 0.008 : 0)) * 1000) / 1000;
+    it.name = itemName('resonance', type, rarity, it.awaken);
+  } else if (slot === 'relic') {
+    const type = opts.type || RELIC_KEYS[Math.floor(Math.random() * RELIC_KEYS.length)];
+    it.type = type;
+    it.atkPct = Math.round((0.025 + rarity * 0.014 + (awaken ? 0.01 : 0)) * 1000) / 1000;
+    it.hpPct = Math.round((0.03 + rarity * 0.016 + (awaken ? 0.012 : 0)) * 1000) / 1000;
+    it.crit = Math.round((0.01 + rarity * 0.005 + (awaken ? 0.006 : 0)) * 1000) / 1000;
+    it.val = Math.round((0.04 + rarity * 0.025 + (awaken ? 0.02 : 0)) * 100) / 100;
+    it.stat = 'drop';
+    it.name = itemName('relic', type, rarity, it.awaken);
   } else {
     const type = ACC_ICONS[Math.floor(Math.random() * ACC_ICONS.length)];
     const stat = opts.stat || ACC_KEYS[Math.floor(Math.random() * ACC_KEYS.length)];
@@ -571,10 +710,17 @@ function makeItem(rarity, opts) {
 }
 /* 모든 슬롯 공통 비교용 성능 점수 (가방 정리 · 자동 장착에 사용) */
 const itemPower = it => {
+  if (!it) return 0;
   const slot = itemSlotOf(it);
-  if (slot === 'weapon') return it.atk + (it.crit || 0) * 300;
-  if (slot === 'armor') return it.hp * 0.6 + (it.def || 0) * 500;
-  const v = it.val || 0;
+  if (slot === 'weapon') return itemAtk(it) + (it.crit || 0) * 300;
+  if (slot === 'armor') return itemHp(it) * 0.6 + (it.def || 0) * 500;
+  if (slot === 'resonance') {
+    const v = itemVal(it);
+    const sc = it.stat === 'spd' ? v * 340 : it.stat === 'mana' ? v * 220 : v * 520;
+    return sc + (it.crit || 0) * 300;
+  }
+  if (slot === 'relic') return itemAtkPct(it) * 1400 + itemHpPct(it) * 950 + (it.crit || 0) * 280 + itemVal(it) * 220;
+  const v = itemVal(it);
   const sc = it.stat === 'spd' ? v * 340 : it.stat === 'mana' ? v * 220 : it.stat === 'crit' ? v * 520 : v * 260;
   return sc + (it.crit || 0) * 300;
 };
@@ -584,9 +730,9 @@ function effAtkFor(it, charId) {
   let m = 0.85;
   if (it.starFor) m = it.starFor === charId ? 1.35 : 0.85;
   else if (c && it.type === c.weapon) m = 1.25;
-  return Math.round(it.atk * m);
+  return Math.round(itemAtk(it) * m);
 }
-/* 특정 캐릭터가 이 장비를 착용했을 때의 실성능 (전용 +25% / ★전용 +35% 반영) */
+/* 특정 캐릭터가 이 장비를 착용했을 때의 실성능 (전용 +25% / ★전용 +35% · 강화 +N 반영) */
 function effPowerFor(it, charId) {
   if (!it) return 0;
   if (itemSlotOf(it) === 'weapon') {
@@ -598,19 +744,60 @@ function effPowerFor(it, charId) {
 }
 const itemPrice = it => {
   const base = Math.round((12 + it.rarity * it.rarity * 14 + it.rarity * 18) * (it.awaken ? 1.5 : 1));
-  return itemSlotOf(it) === 'weapon' ? base : Math.round(base * 0.85);
+  const withPlus = Math.round(base * (1 + 0.08 * ((it && it.plus) || 0)));
+  return itemSlotOf(it) === 'weapon' ? withPlus : Math.round(withPlus * 0.85);
 };
 function itemStatText(it, charId) {
   const slot = itemSlotOf(it);
+  const pl = it.plus ? ' (+' + it.plus + ')' : '';
   if (slot === 'weapon') {
-    let t = '공격력 +' + it.atk + (it.crit ? ' · 치명 +' + Math.round(it.crit * 100) + '%' : '');
+    let t = '공격력 +' + itemAtk(it) + (it.crit ? ' · 치명 +' + Math.round(it.crit * 100) + '%' : '') + pl;
     if (it.starFor) t += it.starFor === charId ? '  ★전용 +35%' : '  (타 캐릭터 -15%)';
     else if (charId && CH_BY_ID[charId] && it.type === CH_BY_ID[charId].weapon) t += '  (전용 +25%)';
     return t;
   }
-  if (slot === 'armor') return '체력 +' + it.hp + ' · 방어 +' + Math.round((it.def || 0) * 100) + '%' + (it.crit ? ' · 치명 +' + Math.round(it.crit * 100) + '%' : '');
+  if (slot === 'armor') return '체력 +' + itemHp(it) + ' · 방어 +' + Math.round((it.def || 0) * 100) + '%' + (it.crit ? ' · 치명 +' + Math.round(it.crit * 100) + '%' : '') + pl;
+  if (slot === 'resonance') {
+    const st = ACC_STATS[it.stat] || { name: '옵션' };
+    return st.name + ' +' + Math.round(itemVal(it) * 100) + '%' + (it.crit ? ' · 치명 +' + Math.round(it.crit * 100) + '%' : '') + pl;
+  }
+  if (slot === 'relic') {
+    return '공격력 +' + (Math.round(itemAtkPct(it) * 1000) / 10) + '% · 체력 +' + (Math.round(itemHpPct(it) * 1000) / 10) + '%' + (it.crit ? ' · 치명 +' + Math.round(it.crit * 100) + '%' : '') + pl;
+  }
   const st = ACC_STATS[it.stat] || { name: '옵션' };
-  return st.name + ' +' + Math.round((it.val || 0) * 100) + '%' + (it.crit ? ' · 치명 +' + Math.round(it.crit * 100) + '%' : '');
+  return st.name + ' +' + Math.round(itemVal(it) * 100) + '%' + (it.crit ? ' · 치명 +' + Math.round(it.crit * 100) + '%' : '') + pl;
+}
+/* ── 마법부여(옵션 재설정): 부가 옵션을 새로 굴린다 ── */
+function rerollItemStats(it) {
+  if (!it) return null;
+  const rar = it.rarity || 0, aw = it.awaken ? 1 : 0;
+  const slot = itemSlotOf(it);
+  const before = itemStatText(it, null);
+  if (slot === 'weapon') {
+    it.crit = Math.round((0.01 + rar * 0.008 + aw * 0.01 + Math.random() * (0.02 + rar * 0.008)) * 1000) / 1000;
+  } else if (slot === 'armor') {
+    it.def = Math.round((0.015 + rar * 0.01 + aw * 0.008 + Math.random() * (0.02 + rar * 0.01)) * 1000) / 1000;
+    it.crit = Math.round((0.005 + rar * 0.004 + Math.random() * (0.02 + rar * 0.006)) * 1000) / 1000;
+  } else if (slot === 'resonance') {
+    it.stat = ['mana', 'spd', 'crit'][Math.floor(Math.random() * 3)];
+    const base = 0.06 + rar * 0.03 + aw * 0.02;
+    it.val = Math.round(base * (0.7 + Math.random() * 0.7) * (it.stat === 'crit' ? 0.55 : it.stat === 'spd' ? 0.8 : 1) * 100) / 100;
+    it.crit = Math.round((0.01 + rar * 0.006 + Math.random() * 0.02) * 1000) / 1000;
+  } else if (slot === 'relic') {
+    it.atkPct = Math.round((0.02 + rar * 0.013 + Math.random() * (0.03 + rar * 0.012)) * 1000) / 1000;
+    it.hpPct = Math.round((0.025 + rar * 0.015 + Math.random() * (0.035 + rar * 0.014)) * 1000) / 1000;
+    it.crit = Math.round((0.008 + rar * 0.005 + Math.random() * 0.016) * 1000) / 1000;
+    it.val = Math.round((0.03 + rar * 0.02 + Math.random() * (0.05 + rar * 0.02)) * 100) / 100;
+    it.stat = 'drop';
+  } else {
+    it.stat = ACC_KEYS[Math.floor(Math.random() * ACC_KEYS.length)];
+    if (it.stat === 'spd') it.val = Math.round((0.04 + rar * 0.02 + Math.random() * 0.04) * 100) / 100;
+    else if (it.stat === 'mana') it.val = Math.round((0.06 + rar * 0.03 + Math.random() * 0.06) * 100) / 100;
+    else if (it.stat === 'drop') it.val = Math.round((0.04 + rar * 0.035 + Math.random() * 0.06) * 100) / 100;
+    else it.val = Math.round((0.015 + rar * 0.01 + Math.random() * 0.025) * 100) / 100;
+    it.crit = Math.round((0.005 + rar * 0.004 + Math.random() * 0.015) * 1000) / 1000;
+  }
+  return { before, after: itemStatText(it, null) };
 }
 /* 사제 · 힐러 계열 (전투 중 최저 체력 아군 우선 회복) */
 const HEALER_IDS = { saintess: 1, bard: 1, valkyrie: 1, paladin: 1 };
