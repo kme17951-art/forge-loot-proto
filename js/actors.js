@@ -402,6 +402,22 @@ function updateEnemies(dt) {
       onEnemyDeath(e);
     }
   }
+  // 서로 겹치지 않게 밀어내기
+  const alive = G.enemies.filter(e => !e.dead);
+  for (let i = 0; i < alive.length; i++) {
+    for (let j = i + 1; j < alive.length; j++) {
+      const a = alive[i], b = alive[j];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const min = (a.r + b.r) * 0.9;
+      const d = Math.hypot(dx, dy);
+      if (d > 0.01 && d < min) {
+        const push = (min - d) * 0.5;
+        const nx = dx / d, ny = dy / d;
+        a.x -= nx * push; a.y -= ny * push;
+        b.x += nx * push; b.y += ny * push;
+      }
+    }
+  }
   G.enemies = G.enemies.filter(e => !e.dead || e.deadT > 0);
   for (const e of G.enemies) if (e.dead) e.deadT -= dt;
 }
@@ -805,19 +821,26 @@ function drawPickups() {
     if (p.kind === 'weapon') {
       const col = RAR[p.rarity].col;
       // 바닥 빛기둥
-      const beamH = 20 + p.rarity * 7;
-      const g = ctx.createLinearGradient(sx, sy - beamH, sx, sy + 4);
-      g.addColorStop(0, 'rgba(255,255,255,0)');
-      g.addColorStop(0.65, hexA(col, 0.28 + Math.sin(p.t * 4) * 0.08));
-      g.addColorStop(1, hexA(col, 0.05));
+      const beamH = 24 + p.rarity * 9;
+      const pulse = 0.55 + Math.sin(p.t * 5) * 0.2;
+      const g = ctx.createLinearGradient(sx, sy - beamH, sx, sy + 5);
+      g.addColorStop(0, hexA(col, 0));
+      g.addColorStop(0.55, hexA(col, 0.42 * pulse));
+      g.addColorStop(1, hexA(col, 0.10));
       ctx.fillStyle = g;
-      ctx.fillRect(sx - 4 - p.rarity, sy - beamH, 8 + p.rarity * 2, beamH + 4);
+      ctx.fillRect(sx - 5 - p.rarity, sy - beamH, 10 + p.rarity * 2.5, beamH + 5);
+      ctx.fillStyle = hexA(col, 0.5 * pulse);
+      ctx.fillRect(sx - 1, sy - beamH * 0.75, 2, beamH * 0.75);
+      // 바닥 등급 링
+      ctx.strokeStyle = hexA(col, 0.7);
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.ellipse(sx, sy + 2, 5 + p.rarity, (5 + p.rarity) * 0.5, 0, 0, Math.PI * 2); ctx.stroke();
       const bob = Math.sin(p.bob) * 1.2;
-      const spr = getWeaponSprite(p.item.type, p.rarity, p.item.awaken);
+      const spr = getWeaponSpriteO(p.item.type, p.rarity, p.item.awaken);
       ctx.save();
       ctx.translate(sx, Math.round(sy - 4 + bob));
       ctx.rotate(-Math.PI / 4);
-      ctx.drawImage(spr, -8, -8);
+      ctx.drawImage(spr, -9, -9, 18, 18);
       ctx.restore();
       if (p.rarity >= 3) {
         const glow = ctx.createRadialGradient(sx, sy - 2, 1, sx, sy - 2, 12 + p.rarity * 2);
