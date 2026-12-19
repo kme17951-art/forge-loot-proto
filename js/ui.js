@@ -2386,7 +2386,10 @@ function onUIClick(b) {
     case 'arena': G.screen = 'arena'; G.rosterOpen = false; G.selectedChar = null; SFX.tap(); break;
     case 'speed': toggleSpeed(); break;
     case 'close': closeCurrentOverlay(); break;
-    case 'charSlot': openChar(d, !!b.fromRoster); break;
+    case 'charSlot':
+      if (gradeOf(d) == null) { SFX.deny(); { const c = CH_BY_ID[d]; msg('미보유 영웅', '#8a7ab0', c ? ('“' + (c.hint || '영혼 소환으로 만날 수 있습니다') + '”') : ''); } }
+      else openChar(d, !!b.fromRoster);
+      break;
     case 'equipItem': {
       const it = SAVE.inv.find(x => x.uid === d);
       equipTo(G.selectedChar, d, it ? itemSlotOf(it) : 'weapon');
