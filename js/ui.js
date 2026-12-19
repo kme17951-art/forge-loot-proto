@@ -128,7 +128,7 @@ function drawPlayerSprite() {
       const e = 1 - Math.pow(1 - wt, 2.2);
       ang = lerp(P.swingFrom, P.swingTo, e);
     } else {
-      ang = Math.atan2(P.dirY, P.dirX) + (P.dir === 'up' ? -0.5 : P.dir === 'down' ? 0.55 : 0.35);
+      ang = Math.atan2(P.dirY, P.dirX) - (P.dir === 'up' ? 2.35 : P.dir === 'down' ? 1.15 : 1.0);
     }
     const sprW = it ? getWeaponSpriteO(it.type, it.rarity, it.awaken) : null;
     if (sprW) {
@@ -324,9 +324,9 @@ function drawHUD() {
   const cc = CH_DEF();
   if (cc) {
     const tagName = SAVE.asc[cc.id] ? cc.asc.name : cc.trait.name;
-    const tw = measure(tagName, 5) + 6;
-    panel(W - tw - 4, 38, tw, 10, { bg: SAVE.asc[cc.id] ? 'rgba(60,44,10,0.85)' : 'rgba(16,26,34,0.8)', border: SAVE.asc[cc.id] ? '#ffd76a' : '#3f6a7a', inner: false });
-    txtC(tagName, W - 4 - tw / 2, 40, 5, SAVE.asc[cc.id] ? '#ffe9a0' : '#8ff7ff');
+    const tw = measure(tagName, 5.5) + 10;
+    panel(W - tw - 4, 37, tw, 12, { bg: SAVE.asc[cc.id] ? 'rgba(60,44,10,0.88)' : 'rgba(16,26,34,0.82)', border: SAVE.asc[cc.id] ? '#ffd76a' : '#3f6a7a', inner: false });
+    txtC(tagName, W - 4 - tw / 2, 40, 5.5, SAVE.asc[cc.id] ? '#ffe9a0' : '#8ff7ff');
   }
 
   // 골드
@@ -871,7 +871,7 @@ function drawAscBanner() {
   const t = b.t;
   const a = t < 0.3 ? t / 0.3 : Math.max(0, Math.min(1, (3.2 - t) / 0.6));
   ctx.globalAlpha = a;
-  const hgt = 46;
+  const hgt = 58;
   const y = H * 0.30;
   ctx.fillStyle = 'rgba(8,6,14,0.9)';
   ctx.fillRect(0, y, W, hgt);
@@ -879,9 +879,9 @@ function drawAscBanner() {
   const glow = ctx.createLinearGradient(0, y, W, y + hgt);
   glow.addColorStop(0, hexA(b.color, 0)); glow.addColorStop(0.5, hexA(b.color, 0.22)); glow.addColorStop(1, hexA(b.color, 0));
   ctx.fillStyle = glow; ctx.fillRect(0, y + 1, W, hgt - 2);
-  txtC('히든 전직 달성', W / 2, y + 5, 6, '#c8c0d8', '600');
-  txtC(b.name, W / 2, y + 14, 12, b.color);
-  txtC(b.desc, W / 2, y + 32, 5, '#d8d0e8', '600');
+  txtC('히든 전직 달성', W / 2, y + 4, 5.5, '#c8c0d8', '600');
+  txtC(b.name, W / 2, y + 12, 12, b.color);
+  txtC(b.desc, W / 2, y + 34, 5, '#d8d0e8', '600');
   ctx.globalAlpha = 1;
 }
 
