@@ -359,7 +359,7 @@ function drawHUD() {
   // 보스 체력바 (상단 고정)
   if (G.boss) {
     const b = G.boss;
-    const bw = Math.min(W - 24, 300), bx2 = (W - bw) / 2, by2 = 64, bh2 = 12;
+    const bw = Math.min(W - 30, 250), bx2 = (W - bw) / 2, by2 = 64, bh2 = 10;
     ctx.fillStyle = 'rgba(6,4,10,0.9)';
     ctx.fillRect(bx2 - 2, by2 - 2, bw + 4, bh2 + 4);
     ctx.fillStyle = '#2a0d10'; ctx.fillRect(bx2, by2, bw, bh2);
@@ -1073,7 +1073,7 @@ function update(dt) {
       const minX = Math.min(P.x, bx) - 18, maxX = Math.max(P.x, bx) + 18;
       const minY = Math.min(P.y - 14, by - bh), maxY = Math.max(P.y + 12, by + 10);
       fx = (minX + maxX) / 2;
-      fy = (minY + maxY) / 2;
+      fy = (minY + maxY) / 2 - 16;
     }
     const tx = clamp(fx - V.w / 2, 0, Math.max(0, G.arena.w - V.w));
     const ty = clamp(fy - V.h / 2, 0, Math.max(0, G.arena.h - V.h));
