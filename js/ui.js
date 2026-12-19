@@ -115,13 +115,23 @@ function drawFieldBg() {
   ctx.drawImage(tintSprite(SPR.banner, '#3a6aa0', 1), f.x + 4, by, 12, 16);
   ctx.globalAlpha = 1;
   ctx.drawImage(tintSprite(SPR.banner, '#c03a3a', 1), f.x + f.w - 16, by, 12, 16);
-  // 횃불
+  // 양쪽 화로 (필드 안쪽 벽)
   for (let i = 0; i < 2; i++) {
-    const tx = f.x + f.w * (0.5 + (i ? 0.16 : -0.16)) - 4;
-    ctx.drawImage(SPR.torch, tx, f.y + 1, 8, 8);
-    const fr = SPR.flameTorch[Math.floor((G.t * 9 + i) % 3)];
-    ctx.drawImage(fr, tx, f.y - 3, 6, 8);
+    const bx2 = i ? f.x + f.w - 14 : f.x + 6;
+    const by2 = f.y + f.h - 26;
+    ctx.drawImage(SPR.torch, bx2, by2 + 6, 10, 10);
+    const fr = SPR.flameTorch[Math.floor((G.t * 9 + i * 2) % 3)];
+    ctx.drawImage(fr, bx2 + 2, by2, 7, 9);
+    const gg = ctx.createRadialGradient(bx2 + 5, by2 + 4, 1, bx2 + 5, by2 + 4, 26);
+    gg.addColorStop(0, 'rgba(255,180,80,0.20)');
+    gg.addColorStop(1, 'rgba(255,180,80,0)');
+    ctx.fillStyle = gg; ctx.fillRect(bx2 - 21, by2 - 18, 52, 52);
   }
+  // 중앙 표식
+  ctx.globalAlpha = 0.10;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(f.x + f.w / 2 - 0.5, f.y + 6, 1, f.h - 12);
+  ctx.globalAlpha = 1;
 }
 function drawUnit(u) {
   if (u.dead && u.deadT > 0.7) return;
