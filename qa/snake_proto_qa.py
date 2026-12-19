@@ -64,6 +64,7 @@ async def play_desktop(pw, base, tag, results):
         'max_squad': 1, 'max_gap': 0, 'min_gap': 999, 'saw_attack_anim': 0, 'shaft_waves': 0,
         'kills_by_wave': {}, 'gems_by_wave': {}, 'shops': [], 'merge_events': 0, 'key_test': None,
         'battle_shot_wave': None, 'boss_shots': 0, 'slashes_max': 0, 'pops_max': 0, 'parts_max': 0,
+        'max_disp': 0, 'battle_score': -1,
     }
     last_leader = obs['leader_start']
     key_test_done = False
@@ -74,13 +75,42 @@ async def play_desktop(pw, base, tag, results):
     shop_idx = 0
     step = 0
 
-    async def take_battle_shot():
+    async def take_battle_shot(sc=None):
         nonlocal battle_shot_taken
         await pg.screenshot(path=str(SHOTS / f'{tag}_desktop_battle.png'))
         if tag == 'live':
             await pg.screenshot(path=str(DOWNLOADS / 'snake-proto-live-battle.png'))
         battle_shot_taken = True
         obs['battle_shot_wave'] = (await probe(pg))['wave']
+        if sc is not None:
+            obs['battle_score'] = sc
+
+    def battle_score(p, lsx, lsy):
+        # rich action moment: squad visible, several enemies, slash fx + damage popups, leader away from HUD & walls
+        if len(p['enemies']) < 2 or not (p['slashes'] > 0 or p['pops'] > 0):
+            return -1
+        if not (150 < lsy < H - 130) or not (170 < lsx < W - 170):
+            return -1
+        lx, ly = p['squad'][0]['x'], p['squad'][0]['y']
+        vis = 0
+        for e in p['enemies']:
+            sx = (e['x'] - p['camera']['x']) * p['zoom'] + W / 2
+            sy = (e['y'] - p['camera']['y']) * p['zoom'] + H / 2
+            if 100 < sx < W - 100 and 150 < sy < H - 110:
+                vis += 1
+            if e['boss']:
+                # boss must be visible in frame and not covering the squad
+                if not (100 < sx < W - 100 and 150 < sy < H - 110):
+                    return -1
+                if math.hypot(e['x'] - lx, e['y'] - ly) < 200:
+                    return -1
+        if vis < 2:
+            return -1
+        sc = len(p['squad']) * 2 + min(vis, 6) * 2 + min(p['slashes'], 3) * 2 + min(p['pops'], 4)
+        if p['wave'] == 2: sc += 6
+        elif p['wave'] >= 3: sc += 1
+        if len(p['squad']) < 2: sc -= 4
+        return sc
 
     while time.time() - t_start < 330:
         step += 1
@@ -142,14 +172,15 @@ async def play_desktop(pw, base, tag, results):
                 if tag == 'live':
                     await pg.screenshot(path=str(DOWNLOADS / 'snake-proto-live-boss.png'))
                 boss_shot_taken = True; obs['boss_shots'] += 1
-            # battle screenshot: prefer a crowded later-wave moment (squad>=3, enemies>=3);
-            # overwrite the earlier wave-1 fallback so the saved battle shot is the best one
-            if len(p['enemies']) >= 3 and (p['slashes'] > 0 or p['pops'] > 0):
-                if p['wave'] >= 2 and len(p['squad']) >= 3 and len(p['enemies']) >= 4:
-                    if obs['battle_shot_wave'] is None or p['wave'] >= obs['battle_shot_wave']:
-                        await take_battle_shot()
-                elif not battle_shot_taken and p['wave'] == 1 and p['kills'] >= 2 and p['runT'] > 6:
-                    await take_battle_shot()
+            # battle screenshot: keep overwriting while the action score improves
+            lsy = (p['squad'][0]['y'] - p['camera']['y']) * p['zoom'] + H / 2
+            lsx = (p['squad'][0]['x'] - p['camera']['x']) * p['zoom'] + W / 2
+            ldx = p['squad'][0]['x'] - obs['leader_start'][0]; ldy = p['squad'][0]['y'] - obs['leader_start'][1]
+            obs['max_disp'] = max(obs['max_disp'], round(math.hypot(ldx, ldy)))
+            sc = battle_score(p, lsx, lsy)
+            if sc > 0 and sc > obs['battle_score'] and (p['wave'] >= 2 or p['runT'] > 6) and obs.get('battle_shots', 0) < 8:
+                obs['battle_shots'] = obs.get('battle_shots', 0) + 1
+                await take_battle_shot(sc)
             obs['kills_by_wave'][str(p['wave'])] = p['kills']
             obs['gems_by_wave'][str(p['wave'])] = p['gemsCollected']
             await pg.wait_for_timeout(75)
@@ -270,8 +301,8 @@ async def play_mobile(pw, base, tag, results):
         pts = [] if kind == 'touchEnd' else [{'x': float(x), 'y': float(y), 'id': 1, 'radiusX': 8, 'radiusY': 8, 'force': 1}]
         await cdp.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': pts})
 
-    obs = {'moved_px': 0, 'touch_seen': False, 'max_squad': 1, 'saw_attack': 0, 'kills': 0, 'gems': 0,
-           'battle_shot': False, 'buy': None, 'gap': None}
+    obs = {'moved_px': 0, 'max_disp': 0, 'touch_seen': False, 'max_squad': 1, 'saw_attack': 0, 'kills': 0, 'gems': 0,
+           'battle_shot': False, 'battle_score': -1, 'buy': None, 'gap': None}
     t0 = time.time(); step = 0
     await touch('touchStart', OX, OY)
     start = None
@@ -314,12 +345,21 @@ async def play_mobile(pw, base, tag, results):
                 obs['saw_attack'] += 1
             obs['kills'] = max(obs['kills'], p['kills'])
             obs['gems'] = max(obs['gems'], p['gemsCollected'])
-            if not battle_taken and len(p['enemies']) >= 3 and (p['slashes'] > 0 or p['pops'] > 0):
-                await pg.wait_for_timeout(80)
+            lsy = (p['squad'][0]['y'] - p['camera']['y']) * p['zoom'] + H / 2
+            if start:
+                obs['max_disp'] = max(obs['max_disp'], round(math.hypot(lx - start[0], ly - start[1])))
+            msc = -1
+            if len(p['enemies']) >= 2 and (p['slashes'] > 0 or p['pops'] > 0) and 170 < lsy < H - 190 and start:
+                near_d = min(math.hypot(e['x'] - lx, e['y'] - ly) for e in p['enemies'])
+                if near_d > 70:   # enemies not stacked on top of the leader sprite
+                    msc = min(len(p['enemies']), 5) * 2 + min(p['slashes'], 3) * 3 + min(p['pops'], 3) * 2 + (3 if p['gems'] > 0 else 0)
+            if msc > 0 and msc > obs['battle_score'] and obs.get('battle_shots', 0) < 8:
+                obs['battle_shots'] = obs.get('battle_shots', 0) + 1
+                await pg.wait_for_timeout(40)
                 await pg.screenshot(path=str(SHOTS / f'{tag}_mobile_battle.png'))
                 if tag == 'live':
                     await pg.screenshot(path=str(DOWNLOADS / 'snake-proto-live-mobile.png'))
-                battle_taken = True; obs['battle_shot'] = True
+                battle_taken = True; obs['battle_shot'] = True; obs['battle_score'] = msc
             await pg.wait_for_timeout(80)
         elif st == 'shop':
             await touch('touchEnd')
