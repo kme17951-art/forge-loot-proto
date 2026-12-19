@@ -356,19 +356,24 @@ function drawHUD() {
     txt('ATK ' + playerAtkValue(), bx + 8, by + 10, 5, '#c8c0d8', 'left', '600');
   }
 
-  // 보스 체력바
+  // 보스 체력바 (상단 고정)
   if (G.boss) {
     const b = G.boss;
-    const bw = Math.min(W - 40, 260), bx2 = (W - bw) / 2, by2 = V.h - 30;
-    ctx.fillStyle = 'rgba(0,0,0,0.72)';
-    ctx.fillRect(bx2 - 2, by2 - 9, bw + 4, 18);
-    ctx.fillStyle = '#2a0d10'; ctx.fillRect(bx2, by2 - 1, bw, 8);
+    const bw = Math.min(W - 24, 300), bx2 = (W - bw) / 2, by2 = 64, bh2 = 12;
+    ctx.fillStyle = 'rgba(6,4,10,0.9)';
+    ctx.fillRect(bx2 - 2, by2 - 2, bw + 4, bh2 + 4);
+    ctx.fillStyle = '#2a0d10'; ctx.fillRect(bx2, by2, bw, bh2);
+    const ratio2 = clamp(b.hp / b.maxHp, 0, 1);
     ctx.fillStyle = b.def.color;
-    ctx.fillRect(bx2, by2 - 1, Math.round(bw * clamp(b.hp / b.maxHp, 0, 1)), 8);
-    ctx.fillStyle = 'rgba(255,255,255,0.3)';
-    ctx.fillRect(bx2, by2 - 1, Math.round(bw * clamp(b.hp / b.maxHp, 0, 1)), 2);
-    ctx.strokeStyle = '#0c0a14'; ctx.strokeRect(bx2 - 0.5, by2 - 1.5, bw + 1, 9);
-    txtC(b.name + '  ' + Math.ceil(b.hp) + '/' + b.maxHp, W / 2, by2 - 9, 6, '#ffe6e6');
+    ctx.fillRect(bx2, by2, Math.round(bw * ratio2), bh2);
+    ctx.fillStyle = 'rgba(255,255,255,0.30)';
+    ctx.fillRect(bx2, by2, Math.round(bw * ratio2), 2);
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    for (let i = 1; i < 10; i++) ctx.fillRect(bx2 + Math.round(bw * i / 10), by2, 1, bh2);
+    ctx.strokeStyle = '#0c0a14'; ctx.lineWidth = 1;
+    ctx.strokeRect(bx2 - 0.5, by2 - 0.5, bw + 1, bh2 + 1);
+    txt(b.name, bx2 + 3, by2 + 3, 6, '#fff0f0');
+    txt(Math.ceil(b.hp) + ' / ' + b.maxHp, bx2 + bw - 3, by2 + 3, 6, '#ffffff', 'right');
   }
 
   // 상단 버튼들
@@ -440,7 +445,7 @@ function drawHUD() {
   // 메시지
   if (G.msgT > 0 && G.msg) {
     const a = Math.min(1, G.msgT * 2);
-    const yy = 53;
+    const yy = G.boss ? 82 : 53;
     ctx.globalAlpha = a;
     const size = 7;
     const w = Math.min(W - 14, Math.max(measure(G.msg.text, size) + 14, 78));
