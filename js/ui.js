@@ -418,7 +418,7 @@ function drawBench() {
     btn('speed', b.x + 8 + halfW, b.y + b.h - 26, halfW, 11, 'x' + G.speed, { size: 5.5, bg: '#2a2240' });
   }
   const cols = LAYOUT.portrait ? 4 : 2;
-  const rows = 2;
+  const rows = LAYOUT.portrait ? 2 : 4;
   const gx = b.x + 4, gy = b.y + headH + 1;
   const cw = (b.w - 8) / cols;
   const ch = (b.h - headH - (LAYOUT.portrait ? 4 : 42)) / rows;

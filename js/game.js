@@ -14,7 +14,7 @@ function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   V.cssW = cssW; V.cssH = cssH; V.dpr = dpr;
   // 픽셀 배율: 화면이 작으면 낮게, 크면 높게 (정수배)
-  let s = Math.round(Math.min(cssW / 360, cssH / 300));
+  let s = Math.round(Math.min(cssW / 330, cssH / 190));
   s = Math.max(2, Math.min(5, s));
   V.scale = s;
   V.w = Math.floor(cssW / s);
@@ -39,7 +39,7 @@ function computeLayout() {
     LAYOUT.field = { x: 0, y: hud, w: W, h: H - hud - benchH };
     LAYOUT.bench = { x: 0, y: H - benchH, w: W, h: benchH };
   } else {
-    const benchW = Math.min(150, Math.max(96, Math.round(W * 0.27)));
+    const benchW = Math.min(132, Math.max(92, Math.round(W * 0.26)));
     LAYOUT.field = { x: 0, y: hud, w: W - benchW, h: H - hud };
     LAYOUT.bench = { x: W - benchW, y: hud, w: benchW, h: H - hud };
   }
