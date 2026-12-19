@@ -57,7 +57,7 @@ LINEUP = """([heroIds, enemyKeys, K]) => {
   const cw = 48 * K, chH = 52 * K, chE = 78 * K;
   const cols = Math.max(heroIds.length, enemyKeys.length);
   const c = document.createElement('canvas');
-  c.width = cols * cw + 8; c.height = chH + chE + 12;
+  c.width = cols * cw + 24 * K; c.height = chH + chE + 12;
   const g = c.getContext('2d');
   g.imageSmoothingEnabled = false;
   g.fillStyle = '#17131f'; g.fillRect(0, 0, c.width, c.height);
@@ -84,7 +84,7 @@ MOTION = """([heroes, enemies, K]) => {
   const cw = 48 * K, ch = 54 * K;
   const rows = heroes.length + enemies.length;
   const c = document.createElement('canvas');
-  c.width = cols.length * cw + 8; c.height = rows * ch + 8;
+  c.width = cols.length * cw + 24 * K; c.height = rows * ch + 8;
   const g = c.getContext('2d');
   g.imageSmoothingEnabled = false;
   g.fillStyle = '#17131f'; g.fillRect(0, 0, c.width, c.height);
