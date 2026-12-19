@@ -142,11 +142,11 @@ function drawUnit(u) {
       const frame = u.state === 'move' ? Math.floor(u.bob * 0.8) % 2 : 0;
       const img = dirSet[frame] || dirSet[0];
       const sw = sz + 2;
+      ctx.drawImage(img, u.x - sw / 2, oy, sw, sw);
       if (u.hitFlash > 0) {
-        const wh = tintSprite(set.side[frame] || set.side[0], '#ffffff', 1);
-        ctx.drawImage(wh, u.x - sw / 2, oy, sw, sw);
-      } else {
-        ctx.drawImage(img, u.x - sw / 2, oy, sw, sw);
+        ctx.globalAlpha = 0.55;
+        ctx.drawImage(tintSprite(set.side[frame] || set.side[0], '#ffffff', 1), u.x - sw / 2, oy, sw, sw);
+        ctx.globalAlpha = 1;
       }
     }
   } else {
@@ -154,8 +154,12 @@ function drawUnit(u) {
     if (img) {
       const sw = sz * (img.width / img.height) + (u.isBoss ? 3 : 2);
       const sh = sz + (u.isBoss ? 3 : 2);
-      if (u.hitFlash > 0) ctx.drawImage(tintSprite(img, '#ffffff', 0.85), u.x - sw / 2, u.y - sh + 2, sw, sh);
-      else ctx.drawImage(outlineOfCached(u.key), u.x - sw / 2, u.y - sh + 2, sw, sh);
+      ctx.drawImage(outlineOfCached(u.key), u.x - sw / 2, u.y - sh + 2, sw, sh);
+      if (u.hitFlash > 0) {
+        ctx.globalAlpha = 0.6;
+        ctx.drawImage(tintSprite(img, '#ffffff', 1), u.x - sw / 2, u.y - sh + 2, sw, sh);
+        ctx.globalAlpha = 1;
+      }
     }
   }
   // 상태 아이콘
@@ -915,10 +919,10 @@ function drawBattleScene() {
     ctx.globalAlpha = 1;
   }
   // 승패 표시
-  if (b.over) {
+  if (b.over && G.msgT <= 0) {
     const win = b.result === 'win';
-    ctx.globalAlpha = Math.min(0.85, b.overT || 0);
-    txtC(win ? '승리' : '패배', V.w / 2, LAYOUT.field.y + LAYOUT.field.h * 0.38, 14, win ? '#ffe27a' : '#ff7a7a');
+    ctx.globalAlpha = Math.min(0.9, b.overT || 0);
+    txtC(win ? '승리' : '패배', V.w / 2, LAYOUT.field.y + LAYOUT.field.h * 0.5, 11, win ? '#ffe27a' : '#ff7a7a');
     ctx.globalAlpha = 1;
   }
 }
