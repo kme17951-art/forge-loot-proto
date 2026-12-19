@@ -570,8 +570,8 @@ function updateBoss(dt) {
       if (b.t > 0.7) { b.state = 'idle'; b.t = 0; }
     }
   }
-  // 접촉 데미지
-  if (Math.hypot(P.x - b.x, P.y - b.y) < b.size * 0.45 + P.r) damagePlayer(Math.round(b.dmg * 0.55), b.x, b.y);
+  // 접촉 데미지 (등장 연출 중엔 없음)
+  if (b.state !== 'intro' && Math.hypot(P.x - b.x, P.y - b.y) < b.size * 0.45 + P.r) damagePlayer(Math.round(b.dmg * 0.55), b.x, b.y);
   b.x = clamp(b.x, 34, al.w - 34);
   b.y = clamp(b.y, 44, al.h - 30);
 }

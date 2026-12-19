@@ -144,13 +144,14 @@ function pointerDown(e) {
   if (G.state !== 'play') return;
   if (G.modal) return;
   // 조이스틱 영역: 화면 좌측 절반 + 아래쪽 3/4
-  if (p.x < V.w * 0.55 && p.y > V.h * 0.25) {
+  const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
+  if (isTouch && p.x < V.w * 0.55 && p.y > V.h * 0.25) {
     IN.joy.active = true; IN.joy.id = e.pointerId; IN.joy.ox = p.x; IN.joy.oy = p.y;
     IN.joy.x = p.x; IN.joy.y = p.y; IN.joy.dx = 0; IN.joy.dy = 0;
     IN.touchMode = true;
     IN.pointer.down = true; IN.pointer.x = p.x; IN.pointer.y = p.y;
   } else {
-    // 우측/기타: 공격 방향 조준 + 공격
+    // 우측/기타: 공격 방향 조준 + 공격 (마우스 포함)
     IN.mx = p.x; IN.my = p.y; IN.moving = true;
     if (typeof P !== 'undefined' && G.player) {
       const dx = p.x - (P.x - G.cam.x), dy = p.y - (P.y - G.cam.y);
@@ -430,6 +431,12 @@ function startBoss() {
     size: bd.def.size, state: 'intro', t: 0, atkCd: 1.6, flash: 0, angle: 0,
     phase: 1, hurtT: 0, dead: false, spawnT: 3
   };
+  // 보스가 플레이어 위에 겹치지 않게, 그리고 등장 중엔 안전
+  if (Math.hypot(G.boss.x - P.x, G.boss.y - P.y) < 90) {
+    G.boss.y = P.y > al.h / 2 ? 90 : al.h - 90;
+    G.boss.x = al.w / 2;
+  }
+  P.inv = Math.max(P.inv, 1.6);
   G.bossPending = true;
   G.bossBarShow = 1;
   G.bossNoHit = true;
