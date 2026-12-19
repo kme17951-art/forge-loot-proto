@@ -55,7 +55,8 @@ const defaultSave = () => ({
   team: ['smith', 'guardian', 'wanderer', 'moonElf', 'saintess', 'pyromancer'],
   stage: 1, best: 1, asc: {}, rank: 0, wins: 0, losses: 0,
   fusions: 0, muted: false, lastSeen: Date.now(), totalGold: 0, bossKills: 0,
-  arenaWins: 0, essence: 0, recruits: 0
+  arenaWins: 0, essence: 0, recruits: 0,
+  tickets: 0, buffs: { atk: 0, hp: 0, spd: 0, crit: 0 }, autoReward: false, tacticalCount: 0
 });
 let SAVE = defaultSave();
 function loadSave() {
@@ -70,6 +71,9 @@ function loadSave() {
       SAVE.team = SAVE.team.filter(id => SAVE.roster[id] != null);
       if (!Array.isArray(SAVE.inv)) SAVE.inv = [];
       if (!SAVE.equip) SAVE.equip = {};
+      if (!SAVE.buffs || typeof SAVE.buffs !== 'object') SAVE.buffs = { atk: 0, hp: 0, spd: 0, crit: 0 };
+      SAVE.buffs = Object.assign({ atk: 0, hp: 0, spd: 0, crit: 0 }, SAVE.buffs);
+      SAVE.tickets = SAVE.tickets || 0;
     }
   } catch (e) { }
 }
@@ -91,7 +95,9 @@ const G = {
   teamOpen: false, selectedChar: null, forgeSel: [], forgeResult: null,
   arenaOpp: 0, arenaResult: null, introT: 0, lastWinner: null,
   awayGold: 0, bossFlash: 0,
-  paused: false, stageBackup: null, charFromRoster: false
+  paused: false, stageBackup: null, charFromRoster: false,
+  hitstop: 0, ultBanner: null, ultQueue: [], dim: 0, whiteFlash: 0,
+  rewardQueue: [], clearPopup: null, tactical: null, rewardFlash: 0
 };
 function msg(text, col, sub) { G.msg = { text, col: col || '#ffd76a', sub: sub || '' }; G.msgT = 2.8; }
 
@@ -180,7 +186,8 @@ function teamTags(team) {
 function synergyBonus(team) {
   const counts = teamTags(team);
   const out = {
-    dmgTaken: 1, atk: 1, atkSpeed: 1, magic: 1, ranged: 1, heal: 1, crit: 0, maxHp: 1, gear: 1, active: []
+    dmgTaken: 1, atk: 1, atkSpeed: 1, magic: 1, ranged: 1, heal: 1, crit: 0, maxHp: 1, gear: 1, active: [],
+    hasBard: team.includes('bard'), hasSmith: team.includes('smith'), hasPaladin: team.includes('paladin'), hasHunter: team.includes('hunter')
   };
   for (const tag in counts) {
     const n = counts[tag], def = TAGS[tag];
@@ -197,7 +204,7 @@ function synergyBonus(team) {
       case '성역': if (t2) { out.dmgTaken *= 0.94; out.heal *= 1.2; } break;
       case '그림자': if (t2) out.crit += 0.12; break;
       case '사제': if (t2) out.heal *= 1.3; break;
-      case '대장장이': if (t2) out.gear *= 1.12; break;
+      case '단련': if (t2) out.gear *= 1.12; break;
     }
   }
   return out;
@@ -219,14 +226,19 @@ function recruitCost() {
 function canRecruit() {
   return SAVE.gold >= recruitCost();
 }
-function startRecruit(charId) {
+function startRecruit(charId, useTicket) {
   if (SAVE.roster[charId] != null) { msg('이미 영입한 캐릭터', '#ff9a9a', '방출 후 다시 측정할 수 있습니다'); SFX.deny(); return false; }
   const cost = recruitCost();
-  if (SAVE.gold < cost) { msg('골드 부족', '#ff9a9a', '필요 ' + cost + 'G'); SFX.deny(); return false; }
-  SAVE.gold -= cost;
+  if (useTicket) {
+    if ((SAVE.tickets || 0) <= 0) { msg('영입권 없음', '#ff9a9a'); SFX.deny(); return false; }
+    SAVE.tickets--;
+  } else {
+    if (SAVE.gold < cost) { msg('골드 부족', '#ff9a9a', '필요 ' + cost + 'G'); SFX.deny(); return false; }
+    SAVE.gold -= cost;
+  }
   SAVE.recruits++;
   writeSave();
-  G.measure = { charId, t: 0, phase: 'charge', grade: -1, cost, done: false };
+  G.measure = { charId, t: 0, phase: 'charge', grade: -1, cost: useTicket ? 0 : cost, done: false, ticket: !!useTicket };
   G.screen = 'battle';
   SFX.recruitCharge && SFX.recruitCharge();
   return true;
@@ -286,25 +298,55 @@ function makeAllyUnit(charId, slotIndex, syn) {
   if (!c) return null;
   const asc = !!SAVE.asc[charId];
   const gm = gradeMul(charId);
-  const gear = equipWeaponFor(charId) * syn.gear * gm;
+  const buffs = SAVE.buffs || {};
+  const gear = equipWeaponFor(charId) * syn.gear * gm * (syn.hasSmith ? 1.08 : 1);
   const magicMul = c.range > 40 ? syn.magic : 1;
-  const rangedMul = c.range > 40 ? syn.ranged : 1;
-  let maxHp = Math.round(c.hp * syn.maxHp * gm * (asc ? 1.08 : 1));
-  let atk = Math.round((c.atk * gm + gear) * syn.atk * magicMul * (asc ? 1.1 : 1));
+  let maxHp = c.hp * syn.maxHp * gm * (asc ? 1.08 : 1) * (1 + 0.10 * (buffs.hp || 0));
+  let atk = (c.atk * gm + gear) * syn.atk * magicMul * (asc ? 1.1 : 1) * (1 + 0.08 * (buffs.atk || 0)) * (syn.hasBard ? 1.08 : 1);
+  let cdMul = 1 / (syn.atkSpeed * (asc && charId === 'hunter' ? 1.25 : 1));
+  let crit = 0.06 + syn.crit + 0.04 * (buffs.crit || 0);
+  let dmgTakenMul = (charId === 'guardian' ? 0.8 : 1) * (asc && charId === 'paladin' ? 0.88 : 1) * syn.dmgTaken * (syn.hasPaladin ? 0.95 : 1);
+  let speed = c.speed * (c.range > 40 ? 0.8 : 1);
+  let range = c.range;
+  let lifesteal = 0;
+  // ── 캐릭터 고유 패시브 ──
+  switch (charId) {
+    case 'wanderer': cdMul *= 1 / 1.2; break;
+    case 'dragonKnight': dmgTakenMul *= 0.88; break;
+    case 'desertAssassin': crit += 0.18; break;
+    case 'stoneGolem': maxHp *= 1.4; break;
+    case 'moonElf': crit += 0.15; range *= 1.12; break;
+    case 'catRogue': speed *= 1.25; dmgTakenMul *= 0.9; break;
+    case 'shadowNinja': speed *= 1.2; break;
+    case 'steampunkGunner': cdMul *= 1 / 1.35; break;
+    case 'bloodAssassin': lifesteal += 0.25; break;
+    case 'vampireCount': lifesteal += 0.2; dmgTakenMul *= 0.9; break;
+    case 'blossomDancer': cdMul *= 1 / 1.12; break;
+  }
+  if (asc) {
+    switch (charId) {
+      case 'gumiho': crit += 0.1; atk *= 1.1; break;
+      case 'necromancer': atk *= 1.15; break;
+      case 'vampireCount': lifesteal += 0.15; atk *= 1.2; break;
+      case 'smith': atk *= 1.2; break;
+    }
+  }
+  cdMul /= (1 + 0.06 * (buffs.spd || 0));
+  maxHp = Math.round(maxHp); atk = Math.round(atk);
   return {
     side: 'ally', charId, key: charId + (asc ? '_asc' : ''),
-    name: c.name, tag: c.tag, role: c.role,
+    name: (asc && c.hidden) ? c.hidden.name : c.name, baseName: c.name, tag: c.tag, role: c.role,
     slot: slotIndex,
     x: 0, y: 0, tx: 0, ty: 0,
-    hp: maxHp, maxHp, atk,
-    range: c.range, cd: c.cd / (syn.atkSpeed * (asc && charId === 'hunter' ? 1.25 : 1) * (charId === 'wanderer' ? 1.2 : 1)),
-    atkCd: rand(0, 0.5), speed: c.speed * (c.range > 40 ? 0.8 : 1),
+    hp: maxHp, maxHp, atk, range,
+    cd: c.cd * cdMul,
+    atkCd: rand(0, 0.5), speed,
     row: c.row, ranged: c.range > 40,
     hitFlash: 0, dead: false, deadT: 0, dir: 1, t: rand(0, 3), bob: rand(0, 6),
-    slowT: 0, stunT: 0, ultT: 0, ultMax: 11,
-    crit: 0.06 + (charId === 'hunter' ? 0.19 : 0) + syn.crit,
-    asc, dmgTakenMul: (charId === 'guardian' ? 0.8 : 1) * (asc && charId === 'paladin' ? 0.88 : 1) * syn.dmgTaken,
-    size: 18, isBoss: false, syn
+    slowT: 0, stunT: 0, castT: 0, atkAnim: 0, hurtT: 0,
+    mana: rand(0, 34), manaMax: 100, manaRate: rand(0.86, 1.14), skillCd: rand(1.0, 2.4), passiveT: rand(0.5, 2.5), hasteT: 0, guardT: 0, atkUpT: 0,
+    crit, dmgTakenMul, lifesteal,
+    asc, size: 18, isBoss: false, syn
   };
 }
 function makeEnemyUnit(key, kind, info, slotIndex, isBoss) {
@@ -316,7 +358,7 @@ function makeEnemyUnit(key, kind, info, slotIndex, isBoss) {
       atk: Math.round(b.atk * (1 + (info.stage - 5) * 0.1)), range: b.range, cd: b.cd, atkCd: 1.2,
       speed: b.speed, row: 'front', ranged: false, hitFlash: 0, dead: false, deadT: 0,
       dir: -1, t: rand(0, 3), bob: rand(0, 6), slowT: 0, stunT: 0, ultT: 0, ultMax: 999,
-      crit: 0.05, dmgTakenMul: 1, size: 42, slot: slotIndex, color: b.color
+      crit: 0.05, dmgTakenMul: 1, size: 42, slot: slotIndex, color: b.color, bossCd: 4.5, castT: 0, atkAnim: 0, hurtT: 0
     };
   }
   const d = ENEMY_DEF[key] || ENEMY_DEF.slime;
@@ -327,7 +369,7 @@ function makeEnemyUnit(key, kind, info, slotIndex, isBoss) {
     range: d.range, cd: d.cd, atkCd: rand(0.3, 1.2), speed: d.speed,
     row: d.row, ranged: !!d.ranged, hitFlash: 0, dead: false, deadT: 0,
     dir: -1, t: rand(0, 3), bob: rand(0, 6), slowT: 0, stunT: 0, ultT: 0, ultMax: 999,
-    crit: 0.05, dmgTakenMul: 1, size: 17, slot: slotIndex
+    crit: 0.05, dmgTakenMul: 1, size: 17, slot: slotIndex, castT: 0, atkAnim: 0, hurtT: 0
   };
 }
 
@@ -394,7 +436,7 @@ function slotPos(side, slotIndex, field, isBoss) {
   if (side === 'ally') fx = col === 0 ? 0.34 : 0.20;
   else fx = col === 0 ? 0.66 : 0.80;
   if (isBoss) { fx = 0.74; fy = 0.5; }
-  else fy = [0.20, 0.40, 0.62, 0.82][rowIdx];
+  else fy = [0.26, 0.44, 0.62, 0.82][rowIdx];
   return { x: field.x + field.w * fx, y: field.y + field.h * fy };
 }
 function placeUnit(u, slotIndex, field, isBoss) {
@@ -427,6 +469,7 @@ function rescaleBattle() {
 }
 
 /* ═════════ 전투 업데이트 ═════════ */
+/* ═════════ 전투 업데이트 ═════════ */
 function aliveOf(b, side) { return b.units.filter(u => u.side === side && !u.dead); }
 function chooseTarget(b, u) {
   const foes = aliveOf(b, u.side === 'ally' ? 'enemy' : 'ally');
@@ -445,46 +488,92 @@ function chooseTarget(b, u) {
   }
   return best;
 }
+function hitstop(sec) { G.hitstop = Math.min(0.11, Math.max(G.hitstop || 0, sec)); }
+function shake(v) { G.shake = Math.min(11, Math.max(G.shake || 0, v)); }
+function gainMana(u, amt) { if (u && u.charId && !u.dead) u.mana = Math.min(u.manaMax || 100, (u.mana || 0) + amt); }
+function distOf(a, b2) { return Math.hypot(a.x - b2.x, a.y - b2.y); }
+function oppSide(side) { return side === 'ally' ? 'enemy' : 'ally'; }
+function foesOf(b, u) { return aliveOf(b, oppSide(u.side)); }
+function sortByDist(u, arr) { return arr.slice().sort((a, c2) => distOf(u, a) - distOf(u, c2)); }
+
+/* FX 생성 헬퍼 */
+function fxRing(b, x, y, col, r0, r1, life, w, delay) { addFx(b, { kind: 'ring', x, y, col, r0: r0 || 4, r1: r1 || 40, life: life || 0.45, w: w || 2, delay: delay || 0, t: 0 }); }
+function fxBoom(b, x, y, col, r, life, delay) { addFx(b, { kind: 'boom', x, y, col, r: r || 24, life: life || 0.45, delay: delay || 0, t: 0 }); }
+function fxBeam(b, x, y, col, w, life, delay) { addFx(b, { kind: 'beam', x, y, col, w: w || 12, life: life || 0.5, delay: delay || 0, t: 0 }); }
+function fxPillar(b, x, y, col, w, h, life, delay) { addFx(b, { kind: 'pillar', x, y, col, w: w || 14, h: h || 90, life: life || 0.6, delay: delay || 0, t: 0 }); }
+function fxBigSlash(b, x, y, ang, len, col, thick, life, delay, curve) { addFx(b, { kind: 'bigSlash', x, y, ang, len: len || 120, col, thick: thick || 1, life: life || 0.5, delay: delay || 0, t: 0, curve: curve || 0 }); }
+function fxSpark(b, x, y, col, n, speed, life) { addFx(b, { kind: 'spark', x, y, col, n: n || 10, speed: speed || 90, life: life || 0.35, t: 0, seed: Math.random() * 10 }); }
+function fxSlash(b, x, y, ang, r, col, life) { addFx(b, { kind: 'slash', x, y, ang, r: r || 15, col: col || '#ffffff', life: life || 0.17, t: 0 }); }
+function fxBurst(b, x, y, col, r, delay) { addFx(b, { kind: 'burst', x, y, col, r: r || 18, life: 0.55, delay: delay || 0, t: 0, seed: Math.random() * 10 }); }
+function fxFall(b, shape, x, y, col, delay, r) { addFx(b, { kind: 'falling', shape, x, y, col, r: r || 9, life: 0.8, delay: delay || 0, t: 0 }); }
+function fxDome(b, x, y, col, r, life, delay) { addFx(b, { kind: 'dome', x, y, col, r: r || 60, life: life || 0.8, delay: delay || 0, t: 0 }); }
+
+function healUnit(b, src, tgt, amount, col) {
+  if (!tgt || tgt.dead) return 0;
+  const h = Math.max(1, Math.round(amount));
+  tgt.hp = Math.min(tgt.maxHp, tgt.hp + h);
+  addText(b, tgt.x + rand(-2, 2), tgt.y - (tgt.size || 18) - 4, '+' + h, col || '#7cf07c', 1);
+  addFx(b, { kind: 'heal', x: tgt.x, y: tgt.y - 8, t: 0, life: 0.5 });
+  return h;
+}
+function summonUnit(b, side, key, x, y, atk, hp, dur) {
+  const d = ENEMY_DEF[key] || ENEMY_DEF.skeleton;
+  const su = {
+    side, charId: null, key: d.sprite, name: d.name, tag: null, role: null, slot: 5,
+    x, y, homeX: x, homeY: y, hp, maxHp: hp, atk, range: d.range, cd: d.cd, atkCd: 0.6,
+    speed: d.speed * 1.15, row: 'front', ranged: !!d.ranged, hitFlash: 0, dead: false, deadT: 0,
+    dir: side === 'ally' ? 1 : -1, t: rand(0, 3), bob: rand(0, 6), slowT: 0, stunT: 0,
+    crit: 0.05, dmgTakenMul: 1, size: 16, isBoss: false, summon: true, tempT: dur, mana: 0, manaMax: 0
+  };
+  b.units.push(su);
+  fxRing(b, x, y - 6, '#8fdc6a', 4, 24, 0.45, 2);
+  addText(b, x, y - 30, '소환!', '#8fdc6a', 1);
+  return su;
+}
+
 function updateBattle(dt) {
   const b = G.battle;
   if (!b) return;
   b.t += dt;
   if (b.introT > 0) { b.introT -= dt; return; }
+  const MANA_RATE = 5.2;
   // 유닛
   for (const u of b.units) {
     if (u.dead) { u.deadT += dt; continue; }
     u.t += dt; u.bob += dt * 4;
     u.hitFlash = Math.max(0, u.hitFlash - dt);
+    u.hurtT = Math.max(0, (u.hurtT || 0) - dt);
     u.slowT = Math.max(0, u.slowT - dt);
     u.stunT = Math.max(0, u.stunT - dt);
-    u.ultT = Math.min(u.ultMax, u.ultT + dt * (u.side === 'ally' ? 1 : 0));
-    u.atkCd = Math.max(0, u.atkCd - dt * (u.slowT > 0 ? 0.7 : 1));
+    if (u.castT > 0) u.castT = Math.max(0, u.castT - dt);
+    if (u.atkAnim > 0) u.atkAnim = Math.max(0, u.atkAnim - dt);
+    if (u.hasteT > 0) u.hasteT = Math.max(0, u.hasteT - dt);
+    if (u.guardT > 0) u.guardT = Math.max(0, u.guardT - dt);
+    if (u.atkUpT > 0) u.atkUpT = Math.max(0, u.atkUpT - dt);
+    if (u.tempT != null) { u.tempT -= dt; if (u.tempT <= 0) u.hp = 0; }
+    u.atkCd = Math.max(0, u.atkCd - dt * (u.slowT > 0 ? 0.7 : 1) * (u.hasteT > 0 ? 1.8 : 1));
 
-    // 패시브: 사제 치유
-    if (u.charId === 'priest') {
-      u.healT = (u.healT || 0) + dt;
-      if (u.healT > 3) {
-        u.healT = 0;
-        const allies = aliveOf(b, 'ally').filter(a => a.hp < a.maxHp);
-        if (allies.length) {
-          allies.sort((a, c2) => a.hp / a.maxHp - c2.hp / c2.maxHp);
-          const tgt = allies[0];
-          const heal = Math.round(u.atk * 3.2 * (b.syn.heal || 1));
-          tgt.hp = Math.min(tgt.maxHp, tgt.hp + heal);
-          addText(b, tgt.x, tgt.y - tgt.size - 6, '+' + heal, '#7cf07c', 1);
-          addFx(b, { kind: 'heal', x: tgt.x, y: tgt.y - 8, t: 0, life: 0.5 });
+    // ── 마나 · 궁극기(마나 100%) · 고유 스킬 · 주기 패시브 ──
+    const chdef = u.charId ? CH_BY_ID[u.charId] : null;
+    if (chdef) {
+      const foesNow = foesOf(b, u);
+      if (foesNow.length) {
+        u.mana = Math.min(u.manaMax, (u.mana || 0) + dt * MANA_RATE * (u.manaRate || 1));
+        u.skillCd -= dt;
+        if (u.mana >= u.manaMax) {
+          u.mana = 0;
+          castUlt(b, u);
+        } else if (u.skillCd <= 0 && u.stunT <= 0) {
+          u.skillCd = chdef.skill.cd + rand(0, 0.8);
+          castSkill(b, u);
         }
       }
+      passiveTick(b, u, dt);
     }
-    // 궁극기
-    if (u.ultT >= u.ultMax && u.side === 'ally') {
-      u.ultT = 0;
-      castUlt(b, u);
+    if (u.isBoss) {
+      u.bossCd = (u.bossCd == null ? 4.5 : u.bossCd) - dt;
+      if (u.bossCd <= 0) { u.bossCd = 5.5 + rand(0, 1.5); bossSkill(b, u); }
     }
-    // 광전사 분노
-    let atkMul = 1;
-    if (u.charId === 'berserker' && u.side === 'ally') atkMul = 1 + (1 - u.hp / u.maxHp) * 0.6;
-    if (u.buffT > 0) { u.buffT -= dt; atkMul *= 2; }
 
     if (u.stunT > 0) continue;
     const target = u.target && !u.target.dead ? u.target : (u.target = chooseTarget(b, u));
@@ -495,7 +584,7 @@ function updateBattle(dt) {
     const reach = u.range + (target.size || 18) * 0.45;
     if (dist > reach) {
       // 이동
-      const sp = u.speed * (u.slowT > 0 ? 0.65 : 1) * (u.isBoss ? 1 : 1);
+      const sp = u.speed * (u.slowT > 0 ? 0.65 : 1);
       const nx = dx / (dist || 1), ny = dy / (dist || 1);
       u.x += nx * sp * dt;
       u.y += ny * sp * dt * 0.9;
@@ -505,15 +594,21 @@ function updateBattle(dt) {
       u.state = 'attack';
       if (u.atkCd <= 0) {
         u.atkCd = u.cd;
-        u.swing = 0.22;
+        u.swing = 0.24;
+        u.atkAnim = 0.24;
         if (u.ranged) {
           shoot(b, u, target);
         } else {
+          let atkMul = 1;
+          if (u.charId === 'fallenAngel' && u.hp < u.maxHp * 0.5) atkMul *= 1.4;
+          if (u.atkUpT > 0) atkMul *= 1.35;
           const isCrit = Math.random() < (u.crit || 0.05);
           const dmg = Math.round(u.atk * atkMul * (isCrit ? 2 : 1) * rand(0.92, 1.08));
           dealDamage(b, u, target, dmg, isCrit, 'melee');
-          if (u.charId === 'wanderer' && u.side === 'ally' && Math.random() < 0.25) {
-            setTimeout(() => { if (G.battle === b && !target.dead) dealDamage(b, u, target, Math.round(dmg * 0.7), false, 'melee'); }, 110);
+          SFX.slash(u.side === 'ally' ? 1.05 : 0.85);
+          onBasicHit(b, u, target, dmg);
+          if (u.charId === 'valkyrie') {
+            for (const f of foesOf(b, u)) if (f !== target && !f.dead && distOf(f, target) < 26 && distOf(f, u) < reach + 22) dealDamage(b, u, f, Math.round(dmg * 0.7), false, 'melee');
           }
         }
       }
@@ -522,11 +617,18 @@ function updateBattle(dt) {
     // 진형 유지: 각자 진영에서 일정 거리까지만 전진
     const f = LAYOUT.field;
     const cx0 = f.x + f.w / 2;
-    const minX = u.side === 'ally' ? u.homeX - 10 : cx0 + 12;
-    const maxX = u.side === 'ally' ? cx0 - 12 : u.homeX + 10;
-    u.x = clamp(u.x, Math.max(f.x + 10, minX), Math.min(f.x + f.w - 10, maxX));
+    if (u.side === 'ally') {
+      const minX = u.homeX - 10, maxX = cx0 - 12;
+      u.x = clamp(u.x, Math.max(f.x + 10, minX), Math.min(f.x + f.w - 10, maxX));
+    } else if (!u.isBoss) {
+      const minX = cx0 + 12, maxX = u.homeX + 10;
+      u.x = clamp(u.x, Math.max(f.x + 10, minX), Math.min(f.x + f.w - 10, maxX));
+    } else {
+      u.x = clamp(u.x, f.x + 16, f.x + f.w - 16);
+    }
     const lane = f.h * 0.13;
-    u.y = clamp(u.y, Math.max(f.y + 12, u.homeY - lane), Math.min(f.y + f.h - 10, u.homeY + lane));
+    if (!u.isBoss) u.y = clamp(u.y, Math.max(f.y + 12, u.homeY - lane), Math.min(f.y + f.h - 10, u.homeY + lane));
+    else u.y = clamp(u.y, f.y + 14, f.y + f.h - 14);
   }
   // 아군/적군 서로 밀어내기 (뭉침 방지)
   const live = b.units.filter(u => !u.dead);
@@ -584,13 +686,21 @@ function updateBattle(dt) {
 }
 function shoot(b, u, target) {
   const ang = Math.atan2(target.y - u.y, target.x - u.x);
-  const speed = u.charId === 'ranger' || u.key === 'bow' ? 260 : 190;
-  const kind = u.charId === 'pyromancer' ? 'fire' : u.charId === 'cryomancer' ? 'ice' : u.charId === 'priest' ? 'holy' : 'arrow';
+  let kind = 'arrow';
+  if (u.charId === 'pyromancer' || u.charId === 'babyDragon' || u.key === 'imp' || u.key === 'bat') kind = 'fire';
+  else if (u.charId === 'frostQueen') kind = 'ice';
+  else if (u.charId === 'saintess' || u.charId === 'bard') kind = 'holy';
+  else if (u.charId === 'steampunkGunner') kind = 'gun';
+  else if (u.charId === 'moonElf') kind = 'moon';
+  else if (u.charId === 'pumpkinFairy') kind = 'pumpkin';
+  else if (u.charId === 'gumiho' || u.charId === 'siren' || u.charId === 'necromancer' || u.charId === 'vampireCount') kind = 'dark';
+  const speed = (kind === 'arrow' || kind === 'moon') ? 250 : kind === 'gun' ? 310 : 190;
+  const splash = u.charId === 'pyromancer' ? (u.asc ? 0.45 : 0.3) : u.charId === 'babyDragon' ? 0.25 : 0;
   b.projectiles.push({
-    x: u.x + Math.cos(ang) * 6, y: u.y - u.size * 0.5 + Math.sin(ang) * 4,
+    x: u.x + Math.cos(ang) * 6, y: u.y - u.size * 0.55 + Math.sin(ang) * 4,
     vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed,
     target, owner: u, kind, t: 0, dmg: u.atk, crit: Math.random() < (u.crit || 0.05),
-    splash: u.charId === 'pyromancer'
+    splash
   });
   SFX.shoot(kind);
 }
@@ -599,100 +709,499 @@ function onProjectileHit(b, p) {
   if (!tgt || tgt.dead) return;
   const dmg = Math.round(p.dmg * (p.crit ? 2 : 1) * rand(0.92, 1.08));
   dealDamage(b, p.owner, tgt, dmg, p.crit, 'ranged');
+  onBasicHit(b, p.owner, tgt, dmg);
   if (p.kind === 'fire') {
-    addFx(b, { kind: 'boom', x: tgt.x, y: tgt.y - 6, t: 0, life: 0.4, r: 26, col: '#ff7a2a' });
-    for (const e of aliveOf(b, tgt.side)) {
+    addFx(b, { kind: 'boom', x: tgt.x, y: tgt.y - 6, t: 0, life: 0.42, r: 26, col: '#ff7a2a' });
+    SFX.boom(0.55);
+    if (p.owner && p.owner.charId === 'pyromancer') shake(1.4);
+    for (const e of aliveOf(b, oppSide(tgt.side))) {
       if (e !== tgt && Math.hypot(e.x - tgt.x, e.y - tgt.y) < 34 && p.splash) {
-        dealDamage(b, p.owner, e, Math.round(dmg * 0.3), false, 'magic');
+        dealDamage(b, p.owner, e, Math.round(dmg * p.splash), false, 'magic');
       }
     }
   } else if (p.kind === 'ice') {
     tgt.slowT = 1.6;
     addFx(b, { kind: 'ice', x: tgt.x, y: tgt.y - 6, t: 0, life: 0.45 });
   } else if (p.kind === 'holy') {
-    addFx(b, { kind: 'holy', x: tgt.x, y: tgt.y - 6, t: 0, life: 0.4 });
+    addFx(b, { kind: 'holy', x: tgt.x, y: tgt.y - 6, t: 0, life: 0.4, col: '#ffe9a0' });
+  } else if (p.kind === 'dark') {
+    addFx(b, { kind: 'burst', x: tgt.x, y: tgt.y - 6, t: 0, life: 0.35, r: 12, col: '#b26bf0', seed: Math.random() * 10 });
+  } else if (p.kind === 'pumpkin') {
+    addFx(b, { kind: 'boom', x: tgt.x, y: tgt.y - 6, t: 0, life: 0.36, r: 18, col: '#ff9a2a' });
+    SFX.boom(0.4);
   }
-  if (p.owner && p.owner.charId === 'ranger' && p.owner.side === 'ally' && Math.random() < 0.2) {
-    shoot(b, p.owner, tgt);  // 연사
+}
+function onBasicHit(b, u, target, dmg) {
+  if (!target || target.dead || !u || !u.charId) return;
+  const c = u.charId;
+  if (c === 'wanderer' && Math.random() < 0.25) dealDamage(b, u, target, Math.round(dmg * 0.7), false, 'melee');
+  else if (c === 'twinBlade' && Math.random() < 0.35) dealDamage(b, u, target, Math.round(dmg * 0.6), false, 'melee');
+  else if (c === 'shadowNinja' && Math.random() < 0.25) dealDamage(b, u, target, Math.round(dmg * 0.65), false, 'melee');
+  if (c === 'frostQueen') target.slowT = Math.max(target.slowT || 0, 1.8);
+  if (c === 'blossomDancer') target.slowT = Math.max(target.slowT || 0, 1.4);
+  if (c === 'gumiho' && !target.isBoss) {
+    const chance = (u.asc && u.side === 'ally') ? 0.35 : 0.2;
+    if (Math.random() < chance) { target.stunT = Math.max(target.stunT || 0, 1.2); addText(b, target.x, target.y - target.size - 4, '홀림', '#ffb86a', 1); }
+  }
+}
+function passiveTick(b, u, dt) {
+  const c = u.charId; if (!c) return;
+  u.passiveT = (u.passiveT || 0) + dt;
+  const foes = foesOf(b, u);
+  if (!foes.length) return;
+  const allies = aliveOf(b, u.side);
+  if (c === 'saintess' && u.passiveT >= 3) {
+    u.passiveT = 0;
+    const hurt2 = allies.filter(a => a.hp < a.maxHp).sort((a, a2) => a.hp / a.maxHp - a2.hp / a2.maxHp)[0];
+    if (hurt2) { healUnit(b, u, hurt2, u.atk * 2.2, '#7cf07c'); SFX.heal(); }
+  } else if (c === 'clockwork' && u.passiveT >= 6) {
+    u.passiveT = 0;
+    if (u.hp < u.maxHp) { healUnit(b, u, u, u.maxHp * 0.08, '#8ff7ff'); SFX.heal(); }
+  } else if (c === 'siren' && u.passiveT >= 4) {
+    u.passiveT = 0;
+    const f = pick(foes);
+    if (f && !f.isBoss) { f.stunT = Math.max(f.stunT || 0, 1.2); addFx(b, { kind: 'ice', x: f.x, y: f.y - 6, t: 0, life: 0.5 }); addText(b, f.x, f.y - f.size - 4, '매혹', '#8ff7ff', 1); SFX.skill('magic'); }
+  } else if (c === 'pumpkinFairy' && u.passiveT >= 3) {
+    u.passiveT = 0;
+    const f = pick(foes);
+    if (f) { dealDamage(b, u, f, Math.round(u.atk * 1.2), false, 'magic'); fxBoom(b, f.x, f.y - 8, '#ff9a2a', 18, 0.4); }
+  } else if (c === 'dragonborn' && u.passiveT >= 5) {
+    u.passiveT = 0;
+    const near = sortByDist(u, foes).slice(0, 2);
+    for (const f of near) dealDamage(b, u, f, Math.round(u.atk * 0.8), false, 'magic');
+    const ang = Math.atan2(near[0].y - u.y, near[0].x - u.x);
+    addFx(b, { kind: 'dragonBreath', x: u.x, y: u.y - 12, ang, len: 56, col: '#ff9a3a', life: 0.4, t: 0, small: true });
+    SFX.shoot('fire');
   }
 }
 function dealDamage(b, src, tgt, dmg, crit, kind) {
   let val = dmg;
-  if (tgt.side === 'ally') val = Math.round(val * (tgt.dmgTakenMul || 1));
-  if (tgt.side === 'enemy' && tgt.dmgTakenMul) val = Math.round(val * tgt.dmgTakenMul);
+  if (tgt.dmgTakenMul) val = Math.round(val * tgt.dmgTakenMul);
+  if (tgt.charId === 'abyssWarden' && tgt.hp / tgt.maxHp < 0.3) val = Math.round(val * (tgt.asc ? 0.6 : 0.7));
+  if (tgt.guardT > 0) val = Math.round(val * 0.6);
+  val = Math.max(1, val);
   tgt.hp -= val;
-  tgt.hitFlash = 0.12;
-  addText(b, tgt.x + rand(-3, 3), tgt.y - tgt.size * 0.9, val, crit ? '#ffe27a' : (tgt.side === 'ally' ? '#ff8a8a' : '#ffffff'), crit ? 2 : 1);
-  addFx(b, { kind: 'hit', x: tgt.x, y: tgt.y - tgt.size * 0.5, t: 0, life: 0.2, col: kind === 'magic' ? '#ffb06a' : '#fff0d0' });
-  if (crit) SFX.crit(); else SFX.hit(kind === 'magic');
-  if (tgt.isBoss) G.shake = Math.min(4, G.shake + 0.5);
+  tgt.hitFlash = 0.15;
+  tgt.hurtT = 0.18;
+  const isMagic = kind === 'magic' || kind === 'ult' || kind === 'skill';
+  addText(b, tgt.x + rand(-3, 3), tgt.y - (tgt.size || 18) * 1.1, val, crit ? '#ffe27a' : (tgt.side === 'ally' ? '#ff8a8a' : '#ffffff'), crit ? 2 : 1);
+  addFx(b, { kind: 'impact', x: tgt.x, y: tgt.y - (tgt.size || 18) * 0.55, col: isMagic ? '#ffd6a8' : '#fff6e8', r: crit ? 13 : 8, life: crit ? 0.24 : 0.17, t: 0 });
+  addFx(b, { kind: 'spark', x: tgt.x, y: tgt.y - (tgt.size || 18) * 0.55, col: crit ? '#ffe27a' : '#ffd9a0', n: crit ? 9 : 5, speed: crit ? 120 : 85, life: 0.3, t: 0, seed: Math.random() * 10 });
+  if (crit) { SFX.crit(); shake(1.5); } else SFX.hit(kind === 'boss' || kind === 'ult', isMagic);
+  hitstop(crit ? 0.03 : 0.012);
+  if (src && src.lifesteal && src.side === 'ally') src.hp = Math.min(src.maxHp, src.hp + Math.round(val * src.lifesteal));
+  gainMana(src, 2.2);
+  if (tgt.hp <= 0) gainMana(src, 5);
+  if (tgt.side === 'ally') gainMana(tgt, 2.2);
+  if (tgt.isBoss) shake(1);
+}
+
+/* ═════════ 고유 스킬 (쿨다운마다 1회) ═════════ */
+function castSkill(b, u) {
+  const c = CH_BY_ID[u.charId]; if (!c || !c.skill) return;
+  const foes = foesOf(b, u);
+  if (!foes.length) return;
+  const allies = aliveOf(b, u.side);
+  const col = (c.ult && c.ult.col) || '#ffe27a';
+  u.castT = 0.34; u.swing = 0.22; u.atkAnim = 0.22;
+  addText(b, u.x, u.y - (u.size || 18) - 18, '「' + c.skill.name + '」', lighten(col, 0.32), 1);
+  const near = sortByDist(u, foes);
+  const hit = (f, mul, crit, kind) => { if (!f || f.dead) return; dealDamage(b, u, f, Math.round(u.atk * mul * rand(0.94, 1.06)), crit || Math.random() < (u.crit || 0.05), kind || 'skill'); };
+  const splash = (cx, cy, rad, mul, skip) => { for (const f of foesOf(b, u)) { if (f === skip || f.dead) continue; if (Math.hypot(f.x - cx, f.y - cy) < rad) hit(f, mul, false, 'skill'); } };
+  const lowest = allies.filter(a => a.hp < a.maxHp).sort((a, a2) => a.hp / a.maxHp - a2.hp / a2.maxHp)[0] || allies[0];
+  switch (u.charId) {
+    case 'wanderer':
+      for (let i = 0; i < 3; i++) { const f = near[i % near.length]; hit(f, 0.85, false, 'melee'); if (f) fxSlash(b, f.x, f.y - 8, rand(-1, 1), 17, '#ffd0c0', 0.18 + i * 0.03); }
+      SFX.slash(1.25); SFX.skill('slash'); shake(1.8); break;
+    case 'dragonKnight': {
+      const t0 = near[0]; hit(t0, 1.55, false, 'melee'); splash(t0.x, t0.y, 30, 0.6, t0);
+      const ang = Math.atan2(t0.y - u.y, t0.x - u.x);
+      fxBigSlash(b, t0.x, t0.y - 8, ang, 44, col, 0.7, 0.32, 0, 0);
+      SFX.slash(0.8); SFX.skill('slash'); shake(2); break;
+    }
+    case 'twinBlade':
+      for (let i = 0; i < 2; i++) { const f = near[i % near.length]; hit(f, 1.35, false, 'melee'); if (f) fxSlash(b, f.x, f.y - 8, i ? 0.8 : -0.8, 18, '#ffffff'); }
+      fxRing(b, u.x, u.y - 8, col, 3, 24, 0.3, 2);
+      SFX.slash(1.1); SFX.skill('slash'); shake(1.8); break;
+    case 'desertAssassin':
+      for (let i = 0; i < 2; i++) { const f = near[i % near.length]; if (!f || f.isBoss) { hit(f, 1.15, false, 'melee'); } else { hit(f, 1.15, false, 'melee'); f.slowT = Math.max(f.slowT || 0, 1.5); } if (f) fxSlash(b, f.x, f.y - 8, rand(-1, 1), 16, '#ffd98a'); }
+      SFX.shoot('arrow'); SFX.skill('slash'); break;
+    case 'bard':
+      for (const a of allies) if (!a.dead) { healUnit(b, u, a, u.atk * 1.8, '#ffe9a0'); a.atkUpT = Math.max(a.atkUpT || 0, 4); }
+      fxRing(b, u.x, u.y - 8, col, 4, 46, 0.5, 2);
+      addFx(b, { kind: 'notes', x: u.x, y: u.y - 20, col, life: 0.7, t: 0 });
+      SFX.heal(); break;
+    case 'dragonborn':
+      for (let i = 0; i < Math.min(3, near.length); i++) { const f = near[i]; hit(f, 0.95, false, 'magic'); fxBoom(b, f.x, f.y - 8, '#ff9a3a', 18, 0.4, i * 0.04); }
+      SFX.boom(0.5); shake(1.6); break;
+    case 'pirateCaptain': {
+      const t0 = near[0]; hit(t0, 1.9, false, 'skill'); splash(t0.x, t0.y, 28, 0.7, t0);
+      fxBoom(b, t0.x, t0.y - 8, '#ffb84a', 26, 0.5); fxFall(b, 'meteor', t0.x, t0.y - 6, '#ffb84a', 0, 7);
+      SFX.boom(0.9); shake(2.6); break;
+    }
+    case 'guardian': {
+      let any = false;
+      for (const f of foes) if (Math.hypot(f.x - u.x, f.y - u.y) < 40) { hit(f, 1.2, false, 'melee'); f.stunT = Math.max(f.stunT || 0, 1.0); any = true; }
+      if (!any) { hit(near[0], 1.2, false, 'melee'); near[0].stunT = Math.max(near[0].stunT || 0, 0.8); }
+      fxRing(b, u.x, u.y - 8, col, 6, 40, 0.4, 2.5);
+      SFX.shield(); shake(3); break;
+    }
+    case 'paladin':
+      for (let i = 0; i < 2; i++) { const f = near[i % near.length]; hit(f, 1.35, false, 'magic'); if (f) fxPillar(b, f.x, f.y - 8, col, 8, 50, 0.4, i * 0.04); }
+      SFX.skill('heal'); break;
+    case 'smith': {
+      let any = false;
+      for (const f of foes) if (Math.hypot(f.x - u.x, f.y - u.y) < 38) { hit(f, 1.3, false, 'melee'); any = true; }
+      if (!any) hit(near[0], 1.3, false, 'melee');
+      fxRing(b, u.x, u.y - 8, col, 6, 38, 0.4, 2.5);
+      fxBoom(b, u.x + (near[0].x - u.x) * 0.5, u.y - 8, col, 22, 0.4);
+      SFX.boom(0.8); shake(3.4); break;
+    }
+    case 'stoneGolem':
+      for (let i = 0; i < Math.min(3, near.length); i++) { const f = near[i]; hit(f, 1.05, false, 'melee'); fxBoom(b, f.x, f.y - 6, '#ffd35a', 18, 0.4, i * 0.05); }
+      fxRing(b, near[0].x, near[0].y - 4, '#ffd35a', 4, 34, 0.4, 2.5);
+      SFX.boom(0.8); shake(3); break;
+    case 'abyssWarden': {
+      const t0 = near[0]; hit(t0, 1.5, false, 'magic'); t0.stunT = Math.max(t0.stunT || 0, 1.3);
+      addFx(b, { kind: 'vortex', x: t0.x, y: t0.y - 8, r: 22, col, col2: '#e0b0ff', life: 0.5, t: 0 });
+      t0.x += (u.x - t0.x) * 0.25; t0.y += (u.y - t0.y) * 0.2;
+      SFX.skill('dark'); break;
+    }
+    case 'clockwork': {
+      u.hasteT = 4;
+      let any = false;
+      for (const f of foes) if (Math.hypot(f.x - u.x, f.y - u.y) < 36) { hit(f, 0.8, false, 'magic'); any = true; }
+      fxRing(b, u.x, u.y - 8, col, 4, 36, 0.4, 2);
+      fxBoom(b, u.x, u.y - 10, col, 18, 0.35);
+      SFX.skill('magic'); break;
+    }
+    case 'moonElf': {
+      const t0 = near[0]; hit(t0, 1.35, false, 'ranged'); splash(t0.x, t0.y, 34, 0.5, t0);
+      if (t0 && !t0.isBoss) t0.slowT = Math.max(t0.slowT || 0, 1.0);
+      const ang = Math.atan2(t0.y - u.y, t0.x - u.x);
+      fxBigSlash(b, t0.x, t0.y - 8, ang, 34, '#bfe8ff', 0.45, 0.3, 0, 0);
+      SFX.shoot('moon'); break;
+    }
+    case 'saintess':
+      if (lowest) { healUnit(b, u, lowest, u.atk * 3.2, '#7cf07c'); fxRing(b, lowest.x, lowest.y - 6, '#7cf07c', 4, 24, 0.4, 2); }
+      SFX.heal(); break;
+    case 'blossomDancer':
+      for (let i = 0; i < 2; i++) { const f = near[i % near.length]; hit(f, 1.25, false, 'melee'); if (f) { f.slowT = Math.max(f.slowT || 0, 1.6); fxSlash(b, f.x, f.y - 8, rand(-2, 2), 17, '#ffd0e4'); } }
+      SFX.slash(1.3); SFX.skill('slash'); break;
+    case 'valkyrie': {
+      for (let i = 0; i < 2; i++) { const f = near[i % near.length]; hit(f, 1.3, false, 'melee'); if (f) fxBigSlash(b, f.x, f.y - 8, Math.atan2(f.y - u.y, f.x - u.x), 26, '#e8f0ff', 0.5, 0.3, 0, 0); }
+      SFX.slash(0.85); SFX.skill('slash'); break;
+    }
+    case 'siren': {
+      const t0 = near[0]; hit(t0, 0.9, false, 'magic'); t0.stunT = Math.max(t0.stunT || 0, 1.6);
+      fxRing(b, t0.x, t0.y - 6, '#8ff7ff', 3, 26, 0.4, 2);
+      addText(b, t0.x, t0.y - t0.size - 4, '매혹', '#8ff7ff', 1);
+      SFX.skill('magic'); break;
+    }
+    case 'catRogue':
+      for (let i = 0; i < 3; i++) { const f = near[0]; hit(f, 0.62, false, 'melee'); if (f) fxSlash(b, f.x + rand(-3, 3), f.y - 8, -0.9 + i * 0.35, 16, i === 1 ? '#ffffff' : col, 0.16 + i * 0.03); }
+      SFX.slash(1.4); SFX.skill('slash'); break;
+    case 'babyDragon': {
+      const t0 = near[0]; hit(t0, 1.35, false, 'magic'); splash(t0.x, t0.y, 26, 0.45, t0);
+      fxBoom(b, t0.x, t0.y - 8, '#ff8a3a', 20, 0.4);
+      SFX.boom(0.5); break;
+    }
+    case 'pumpkinFairy':
+      for (let i = 0; i < 2; i++) { const f = near[i % near.length]; hit(f, 1.15, false, 'magic'); if (f) fxBoom(b, f.x, f.y - 8, '#ff9a2a', 18, 0.4, i * 0.05); }
+      SFX.shoot('pumpkin'); break;
+    case 'gumiho': {
+      const t0 = near[0]; hit(t0, 1.05, false, 'magic'); t0.stunT = Math.max(t0.stunT || 0, 1.7);
+      addFx(b, { kind: 'foxfire', x: u.x, y: u.y - 12, tx: t0.x, ty: t0.y - 8, r: 22, col, life: 0.5, t: 0 });
+      addText(b, t0.x, t0.y - t0.size - 4, '홀림', col, 1);
+      SFX.skill('magic'); break;
+    }
+    case 'shadowNinja': {
+      const wk = foes.slice().sort((a, a2) => a.hp - a2.hp)[0];
+      hit(wk, 2.6, true, 'melee');
+      if (wk) fxSlash(b, wk.x, wk.y - 8, rand(-1, 1), 20, '#ffffff', 0.26);
+      SFX.crit(); shake(2.4); break;
+    }
+    case 'bloodAssassin': {
+      const t0 = near[0]; hit(t0, 1.6, false, 'melee');
+      u.hp = Math.min(u.maxHp, u.hp + Math.round(u.atk * 0.6));
+      if (t0) fxSlash(b, t0.x, t0.y - 8, rand(-1, 1), 18, '#ff6a6a', 0.22);
+      SFX.skill('dark'); break;
+    }
+    case 'steampunkGunner':
+      for (let i = 0; i < 5; i++) { const f = pick(foes); hit(f, 0.55, false, 'ranged'); if (f) fxSlash(b, f.x + rand(-3, 3), f.y - 8, rand(-0.3, 0.3), 12, '#ffe27a', 0.14 + i * 0.03); }
+      SFX.shoot('gun'); SFX.skill('slash'); break;
+    case 'pyromancer':
+      for (let i = 0; i < 2; i++) { const f = near[i % near.length]; hit(f, 1.3, false, 'magic'); splash(f.x, f.y, 24, 0.45, f); fxBoom(b, f.x, f.y - 8, '#ff7a2a', 22, 0.42, i * 0.05); }
+      SFX.boom(0.7); shake(1.8); break;
+    case 'frostQueen':
+      for (let i = 0; i < 2; i++) { const f = near[i % near.length]; hit(f, 1.05, false, 'magic'); if (f) { f.stunT = Math.max(f.stunT || 0, 1.4); addFx(b, { kind: 'ice', x: f.x, y: f.y - 6, t: 0, life: 0.5 }); } }
+      SFX.freeze(); break;
+    case 'necromancer': {
+      const dir = u.side === 'ally' ? -1 : 1;
+      summonUnit(b, u.side, 'skeleton', clamp(u.x + dir * 14, LAYOUT.field.x + 14, LAYOUT.field.x + LAYOUT.field.w - 14), u.y + rand(-10, 10), Math.round(u.atk * 0.65), Math.round(60 + u.atk * 5), 14);
+      SFX.spawn(); break;
+    }
+    case 'vampireCount': {
+      const t0 = near[0]; hit(t0, 1.65, false, 'melee');
+      u.hp = Math.min(u.maxHp, u.hp + Math.round(u.atk * 0.8));
+      if (t0) fxSlash(b, t0.x, t0.y - 8, rand(-1, 1), 18, '#ff5a7a', 0.22);
+      SFX.skill('dark'); break;
+    }
+    case 'fallenAngel':
+      for (let i = 0; i < 2; i++) { const f = near[i % near.length]; hit(f, 1.35, false, 'magic'); if (f) fxSlash(b, f.x, f.y - 8, rand(-1, 1), 18, '#c8a0ff'); }
+      SFX.skill('dark'); break;
+  }
+  gainMana(u, 5);
+}
+
+/* ═════════ 궁극기 (마나 100% 발동) ═════════ */
+function showUltBanner(u, c, col) {
+  const bn = { charName: u.baseName || c.name, skill: c.ult.name, col, side: u.side, asc: !!u.asc, t: 0, dur: 1.35 };
+  if (G.ultBanner && G.ultBanner.t < 0.45) { G.ultQueue.push(bn); if (G.ultQueue.length > 3) G.ultQueue.shift(); }
+  else G.ultBanner = bn;
+}
+function bossSkill(b, u) {
+  const col = u.color || '#ff7a5a';
+  u.castT = 0.45; u.atkAnim = 0.3; u.swing = 0.24;
+  addText(b, u.x, u.y - u.size - 20, '「' + u.name + '의 분노」', col, 1);
+  shake(4.5); SFX.boom(1.1);
+  fxRing(b, u.x, u.y - 8, col, 8, 54, 0.5, 3);
+  fxBoom(b, u.x, u.y - 10, col, 40, 0.5);
+  for (const a of aliveOf(b, oppSide(u.side))) {
+    if (Math.hypot(a.x - u.x, a.y - u.y) < 54) dealDamage(b, u, a, Math.round(u.atk * 0.9 * rand(0.9, 1.1)), false, 'boss');
+  }
 }
 function castUlt(b, u) {
-  const foes = aliveOf(b, 'enemy');
+  const c = CH_BY_ID[u.charId]; if (!c || !c.ult) return;
+  const foes = foesOf(b, u);
   if (!foes.length) return;
-  const c = CH_BY_ID[u.charId];
-  if (!c) return;
-  SFX.ult();
-  G.shake = 3;
-  const dmgMul = (SAVE.asc[u.charId] && u.charId === 'paladin') ? 1.4 : 1;
-  addFx(b, { kind: 'ult', x: u.x, y: u.y - 8, t: 0, life: 0.6, col: c.hidden && SAVE.asc[u.charId] ? c.hidden.aura : '#ffe27a' });
-  addText(b, u.x, u.y - u.size - 14, c.ult.name, '#ffe27a', 1);
-  switch (u.charId) {
-    case 'guardian':
-      foes.slice(0, 3).forEach(f => { dealDamage(b, u, f, u.atk * 2, false, 'melee'); f.stunT = 0.8; f.x += (f.x - u.x) * 0.12; });
+  const col = c.ult.col || '#ffe27a';
+  const fxk = c.ult.fx || 'swordwave';
+  const asc = !!u.asc;
+  const ultMul = 1 + (asc && u.charId === 'paladin' ? 0.4 : 0);
+  // 연출: 화면 살짝 어두워짐 + 캐릭터 이름/스킬명 번쩍 + 쉐이크 + 히트스톱
+  showUltBanner(u, c, col);
+  G.dim = Math.max(G.dim || 0, 0.62);
+  G.whiteFlash = Math.max(G.whiteFlash || 0, 0.55);
+  hitstop(0.085); shake(8.5);
+  u.castT = 0.55; u.atkAnim = 0.3; u.swing = 0.26;
+  SFX.ultCharge(); SFX.ultImpact(fxk);
+  const cxE = foes.reduce((s, f) => s + f.x, 0) / foes.length;
+  const cyE = foes.reduce((s, f) => s + f.y, 0) / foes.length;
+  const angE = Math.atan2(cyE - u.y, cxE - u.x);
+  const hitAll = (mul, kind) => { for (const f of foes) if (!f.dead) dealDamage(b, u, f, Math.round(u.atk * mul * ultMul * rand(0.95, 1.05)), Math.random() < (u.crit || 0.05) + 0.15, kind || 'ult'); };
+  const healFrac = (frac, col2) => { for (const a of aliveOf(b, u.side)) if (!a.dead) healUnit(b, u, a, a.maxHp * frac, col2); };
+  const eachFoeFx = (fn) => { foes.forEach((f, i) => fn(f, i)); };
+  switch (fxk) {
+    case 'swordwave':
+      hitAll(1.95, 'ult');
+      fxBigSlash(b, u.x + Math.cos(angE) * 26, u.y - 10 + Math.sin(angE) * 8, angE, 150, col, 1.4, 0.62, 0, -14);
+      fxBigSlash(b, u.x + Math.cos(angE) * 20, u.y - 6 + Math.sin(angE) * 6, angE + 0.08, 130, '#ffffff', 0.7, 0.55, 0.05, -10);
+      fxRing(b, u.x, u.y - 6, col, 6, 46, 0.4, 2);
+      eachFoeFx((f) => fxSlash(b, f.x, f.y - 8, angE, 20, '#fff0e8', 0.22));
       break;
-    case 'wanderer':
-      for (let i = 0; i < 3; i++) setTimeout(() => { if (G.battle === b && !foes[0].dead) dealDamage(b, u, foes[0], u.atk * 0.9, false, 'melee'); }, i * 90);
+    case 'crossSlash':
+      hitAll(1.85, 'ult');
+      fxBigSlash(b, cxE, cyE - 8, -0.75, 88, col, 1.35, 0.55, 0, -12);
+      fxBigSlash(b, cxE, cyE - 8, 0.75, 88, col, 1.35, 0.55, 0.07, -12);
+      fxBigSlash(b, cxE, cyE - 8, -0.75, 74, '#ffffff', 0.6, 0.5, 0.02, -8);
+      fxBigSlash(b, cxE, cyE - 8, 0.75, 74, '#ffffff', 0.6, 0.5, 0.09, -8);
+      eachFoeFx((f) => fxSlash(b, f.x, f.y - 8, rand(-1, 1), 18, '#ffffff', 0.22));
       break;
-    case 'paladin':
-      foes.forEach(f => dealDamage(b, u, f, u.atk * 1.5 * dmgMul, false, 'magic'));
-      addFx(b, { kind: 'beam', x: u.x, y: u.y - 10, t: 0, life: 0.5, col: '#fff2a0' });
+    case 'dragon':
+      hitAll(1.95, 'ult');
+      eachFoeFx((f, i) => { fxBoom(b, f.x, f.y - 8, col, 24, 0.45, i * 0.05); if (!f.isBoss) f.slowT = Math.max(f.slowT || 0, 1.5); });
+      addFx(b, { kind: 'dragonBreath', x: u.x, y: u.y - 16, ang: angE, len: 150, col, life: 0.7, t: 0 });
+      fxRing(b, u.x, u.y - 8, col, 8, 54, 0.45, 2.5);
       break;
-    case 'hunter': {
-      const weak = foes.slice().sort((a, c2) => a.hp - c2.hp)[0];
-      u.x = weak.x - 14; u.y = weak.y;
-      dealDamage(b, u, weak, u.atk * 3, true, 'melee');
+    case 'sandstorm':
+      hitAll(1.75, 'ult');
+      eachFoeFx(f => { if (!f.isBoss) f.slowT = Math.max(f.slowT || 0, 2.4); });
+      addFx(b, { kind: 'sandstorm', x: cxE, y: cyE - 8, r: 62, col, life: 1.0, t: 0 });
+      eachFoeFx((f, i) => fxSlash(b, f.x, f.y - 8, rand(-2, 2), 16, '#fff2c8', 0.24 + i * 0.03));
+      break;
+    case 'aria':
+      healFrac(0.28, '#ffe9a0'); hitAll(1.25, 'ult');
+      for (const a of aliveOf(b, u.side)) if (!a.dead) { a.atkUpT = Math.max(a.atkUpT || 0, 5); fxRing(b, a.x, a.y - 6, col, 4, 26, 0.5, 2); }
+      addFx(b, { kind: 'dome', x: u.x, y: u.y - 8, r: 70, col, life: 0.9, t: 0 });
+      addFx(b, { kind: 'notes', x: u.x, y: u.y - 20, col, life: 1.0, t: 0 });
+      eachFoeFx((f) => fxSlash(b, f.x, f.y - 8, rand(-2, 2), 14, '#ffe9a0', 0.22));
+      break;
+    case 'fireBreath':
+      hitAll(1.9, 'ult');
+      addFx(b, { kind: 'dragonBreath', x: u.x, y: u.y - 16, ang: angE, len: 150, col, life: 0.7, t: 0, flame: true });
+      eachFoeFx((f, i) => fxBoom(b, f.x, f.y - 8, col, 26, 0.5, 0.08 + i * 0.04));
+      fxRing(b, u.x, u.y - 8, col, 8, 58, 0.5, 2.5);
+      break;
+    case 'cannon': {
+      hitAll(1.8, 'ult');
+      if (u.side === 'ally') {
+        const bonus = Math.round(30 + SAVE.stage * 12);
+        SAVE.gold += bonus; SAVE.totalGold += bonus; b.gained += bonus;
+        addText(b, u.x, u.y - 34, '+' + bonus + 'G', '#ffd76a', 1);
+      }
+      eachFoeFx((f, i) => { fxFall(b, 'meteor', f.x, f.y - 6, col, i * 0.06, 8); fxBoom(b, f.x, f.y - 8, col, 28, 0.5, 0.18 + i * 0.06); });
+      fxRing(b, u.x, u.y - 8, col, 8, 50, 0.4, 2.5);
       break;
     }
-    case 'pyromancer':
-      foes.forEach(f => {
-        dealDamage(b, u, f, u.atk * 1.3, false, 'magic');
-        addFx(b, { kind: 'boom', x: f.x, y: f.y - 4, t: 0, life: 0.4, r: 18, col: '#ff7a2a' });
-      });
+    case 'aegis':
+      healFrac(0.22, '#8fd0ff'); hitAll(1.2, 'ult');
+      for (const a of aliveOf(b, u.side)) if (!a.dead) { a.guardT = Math.max(a.guardT || 0, 6); fxRing(b, a.x, a.y - 6, col, 4, 22, 0.5, 2); }
+      eachFoeFx(f => { if (!f.isBoss) f.stunT = Math.max(f.stunT || 0, 1.3); });
+      addFx(b, { kind: 'dome', x: u.x, y: u.y - 8, r: 74, col, life: 1.0, t: 0 });
+      fxRing(b, u.x, u.y - 8, '#ffffff', 8, 70, 0.5, 3);
       break;
-    case 'cryomancer':
-      foes.slice(0, 3).forEach(f => { dealDamage(b, u, f, u.atk * 1.1, false, 'magic'); f.stunT = 2; });
+    case 'holyBeams':
+      hitAll(1.95, 'ult');
+      eachFoeFx((f, i) => { fxPillar(b, f.x, f.y - 8, col, 13, 96, 0.65, i * 0.05); fxBoom(b, f.x, f.y - 8, col, 22, 0.45, 0.08 + i * 0.05); });
+      fxRing(b, u.x, u.y - 8, '#fff7c0', 8, 66, 0.5, 3);
+      fxRing(b, cxE, cyE - 8, col, 8, 80, 0.65, 2.5);
       break;
-    case 'ranger':
-      foes.forEach(f => { dealDamage(b, u, f, u.atk * 1.1, false, 'ranged'); });
+    case 'hammer':
+      hitAll(1.85, 'ult');
+      eachFoeFx((f, i) => { if (!f.isBoss) f.stunT = Math.max(f.stunT || 0, 1.0); fxBoom(b, f.x, f.y - 8, col, 24, 0.45, 0.1); });
+      addFx(b, { kind: 'quake', x: cxE, y: cyE - 4, r: 58, col, life: 0.7, t: 0 });
+      fxBigSlash(b, cxE - 22, cyE - 40, 0.9, 86, col, 2.0, 0.5, 0, 0);
+      fxRing(b, cxE, cyE - 8, '#fff0c0', 8, 66, 0.5, 3);
       break;
-    case 'priest': {
-      aliveOf(b, 'ally').forEach(a => {
-        a.hp = Math.min(a.maxHp, a.hp + u.atk * 5);
-        addText(b, a.x, a.y - a.size, '+', '#7cf07c', 1);
-      });
+    case 'quake':
+      hitAll(1.65, 'ult');
+      eachFoeFx(f => { if (!f.isBoss) f.stunT = Math.max(f.stunT || 0, 1.5); });
+      addFx(b, { kind: 'quake', x: cxE, y: cyE - 4, r: 64, col, life: 0.85, t: 0 });
+      eachFoeFx((f, i) => fxBoom(b, f.x, f.y - 6, '#ffd35a', 20, 0.45, 0.12 + i * 0.05));
+      fxRing(b, u.x, u.y - 6, col, 8, 50, 0.45, 2.5);
       break;
-    }
-    case 'berserker':
-      u.buffT = 5;
+    case 'vortex':
+      hitAll(1.85, 'ult');
+      eachFoeFx(f => { if (!f.isBoss) f.slowT = Math.max(f.slowT || 0, 2); f.x += (cxE - f.x) * 0.25; f.y += (cyE - f.y) * 0.25; });
+      addFx(b, { kind: 'vortex', x: cxE, y: cyE - 8, r: 56, col, col2: '#e0b0ff', life: 1.0, t: 0 });
+      fxRing(b, cxE, cyE - 8, col, 8, 70, 0.6, 3);
       break;
-    case 'smith':
-      dealDamage(b, u, foes[0], u.atk * 3.4, false, 'melee');
-      addFx(b, { kind: 'boom', x: foes[0].x, y: foes[0].y - 6, t: 0, life: 0.4, r: 22, col: '#ffc63f' });
+    case 'overload':
+      hitAll(1.75, 'ult'); u.hasteT = 5;
+      eachFoeFx((f, i) => { addFx(b, { kind: 'bolt', x: f.x, y: f.y - 8, col, life: 0.35, delay: i * 0.05, t: 0 }); fxBoom(b, f.x, f.y - 8, col, 20, 0.4, 0.05 + i * 0.05); });
+      addFx(b, { kind: 'dome', x: u.x, y: u.y - 8, r: 46, col, life: 0.7, t: 0 });
       break;
+    case 'moonArrows':
+      hitAll(1.85, 'ult');
+      eachFoeFx((f, i) => { fxFall(b, 'arrow', f.x, f.y - 6, col, i * 0.05, 8); fxSlash(b, f.x, f.y - 8, 1.2, 16, '#ffffff', 0.24 + i * 0.04); });
+      addFx(b, { kind: 'moon', x: cxE, y: cyE - 30, col, r: 22, life: 0.8, t: 0 });
+      fxRing(b, cxE, cyE - 8, col, 8, 70, 0.6, 2.5);
+      break;
+    case 'holySanct':
+      healFrac(0.55, '#fff2a0'); hitAll(0.95, 'ult');
+      addFx(b, { kind: 'dome', x: u.x, y: u.y - 8, r: 84, col, life: 1.2, t: 0 });
+      fxRing(b, u.x, u.y - 8, '#ffffff', 8, 86, 0.6, 3.5);
+      fxRing(b, u.x, u.y - 8, col, 8, 70, 0.6, 2.5, 0.15);
+      fxRing(b, u.x, u.y - 8, col, 8, 56, 0.6, 2.5, 0.3);
+      for (const a of aliveOf(b, u.side)) if (!a.dead) addFx(b, { kind: 'holy', x: a.x, y: a.y - 10, col, life: 0.7, t: 0 });
+      break;
+    case 'petals':
+      hitAll(1.75, 'ult');
+      eachFoeFx(f => { if (!f.isBoss) f.slowT = Math.max(f.slowT || 0, 2.2); });
+      addFx(b, { kind: 'petals', x: cxE, y: cyE - 8, r: 60, col, col2: '#ffe0ec', life: 1.1, t: 0 });
+      eachFoeFx((f, i) => fxSlash(b, f.x, f.y - 8, rand(-2.4, 2.4), 16, '#ffd0e4', 0.22 + i * 0.03));
+      break;
+    case 'starfall':
+      hitAll(1.9, 'ult');
+      eachFoeFx((f, i) => { fxFall(b, 'spear', f.x, f.y - 6, col, i * 0.06, 9); fxBoom(b, f.x, f.y - 8, col, 20, 0.45, 0.14 + i * 0.06); });
+      addFx(b, { kind: 'notes', x: cxE, y: cyE - 26, col, life: 0.9, t: 0, stars: true });
+      fxRing(b, cxE, cyE - 8, '#ffffff', 8, 72, 0.6, 2.5);
+      break;
+    case 'tidal':
+      hitAll(1.7, 'ult');
+      eachFoeFx(f => { if (!f.isBoss) f.stunT = Math.max(f.stunT || 0, 1.5); });
+      healFrac(0.15, '#8fe8ff');
+      addFx(b, { kind: 'tidal', x: u.x, y: u.y - 8, ang: angE, len: 160, col, life: 0.85, t: 0 });
+      fxRing(b, cxE, cyE - 8, col, 8, 70, 0.6, 2.5);
+      break;
+    case 'claws':
+      hitAll(1.9, 'ult');
+      eachFoeFx((f, i) => { for (let k = 0; k < 3; k++) fxSlash(b, f.x + rand(-4, 4), f.y - 6, -0.9 + k * 0.35 + (i % 2 ? 0.4 : 0), 17, k === 1 ? '#ffffff' : col, 0.2 + k * 0.035 + i * 0.025); });
+      fxBigSlash(b, cxE, cyE - 8, -0.9, 66, col, 0.9, 0.45, 0, -8);
+      fxBigSlash(b, cxE, cyE - 8, 0.55, 66, col, 0.9, 0.45, 0.05, -8);
+      break;
+    case 'pumpkins':
+      hitAll(1.8, 'ult');
+      eachFoeFx((f, i) => { fxFall(b, 'pumpkin', f.x, f.y - 6, col, i * 0.07, 11); fxBoom(b, f.x, f.y - 8, col, 26, 0.5, 0.22 + i * 0.07); });
+      fxRing(b, cxE, cyE - 8, col, 8, 68, 0.6, 2.5);
+      break;
+    case 'foxfire':
+      hitAll(1.8, 'ult');
+      eachFoeFx(f => { if (!f.isBoss) f.stunT = Math.max(f.stunT || 0, asc ? 1.7 : 1.2); });
+      addFx(b, { kind: 'foxfire', x: u.x, y: u.y - 12, tx: cxE, ty: cyE - 8, r: 56, col, life: 1.0, t: 0 });
+      eachFoeFx((f, i) => fxBoom(b, f.x, f.y - 8, col, 20, 0.45, 0.25 + i * 0.04));
+      break;
+    case 'clones':
+      hitAll(2.0, 'ult');
+      eachFoeFx((f, i) => { addFx(b, { kind: 'cloneDash', charId: 'shadowNinja', x: f.x, y: f.y, dir: (i % 2 ? 1 : -1), col, life: 0.5, delay: 0.05 + i * 0.09, t: 0 }); fxSlash(b, f.x, f.y - 8, rand(-1, 1), 20, '#ffffff', 0.22 + i * 0.05); });
+      addFx(b, { kind: 'dome', x: u.x, y: u.y - 8, r: 40, col: '#3a2a5a', life: 0.5, t: 0 });
+      break;
+    case 'bloodGrasp':
+      hitAll(1.85, 'ult');
+      if (u.side === 'ally') u.hp = Math.min(u.maxHp, u.hp + Math.round(u.maxHp * 0.18));
+      eachFoeFx((f, i) => fxBurst(b, f.x, f.y - 6, col, 16, i * 0.04));
+      addFx(b, { kind: 'hands', x: cxE, y: cyE - 4, r: 60, col, life: 0.85, t: 0 });
+      fxRing(b, cxE, cyE - 8, col, 8, 66, 0.6, 2.5);
+      break;
+    case 'gatling':
+      hitAll(1.9, 'ult');
+      eachFoeFx((f, i) => addFx(b, { kind: 'gatling', x: u.x, y: u.y - 14, tx: f.x, ty: f.y - 10, col, life: 0.5, delay: i * 0.05, t: 0 }));
+      eachFoeFx((f, i) => fxBoom(b, f.x, f.y - 8, col, 22, 0.45, 0.22 + i * 0.05));
+      addFx(b, { kind: 'dome', x: cxE, y: cyE - 8, r: 50, col: '#c8c8a0', life: 0.6, t: 0 });
+      break;
+    case 'meteor':
+      hitAll(2.0, 'ult');
+      eachFoeFx((f, i) => { fxFall(b, 'meteor', f.x + rand(-8, 8), f.y - 4, col, i * 0.07, 12); fxBoom(b, f.x, f.y - 8, col, 30, 0.55, 0.3 + i * 0.07); });
+      addFx(b, { kind: 'dome', x: cxE, y: cyE - 8, r: 64, col: '#ff7a2a', life: 0.8, t: 0 });
+      break;
+    case 'frostStorm':
+      hitAll(1.8, 'ult');
+      eachFoeFx(f => { if (!f.isBoss) f.stunT = Math.max(f.stunT || 0, 1.8); });
+      addFx(b, { kind: 'frostStorm', x: cxE, y: cyE - 8, r: 60, col, col2: '#ffffff', life: 1.15, t: 0 });
+      eachFoeFx((f, i) => fxBurst(b, f.x, f.y - 6, col, 16, i * 0.05));
+      fxRing(b, cxE, cyE - 8, '#ffffff', 8, 74, 0.6, 2.5);
+      break;
+    case 'necro':
+      hitAll(1.65, 'ult'); healFrac(0.15, '#8fdc6a');
+      addFx(b, { kind: 'necro', x: cxE, y: cyE - 8, r: 58, col, col2: '#d0ffb0', life: 1.05, t: 0 });
+      eachFoeFx((f, i) => fxBurst(b, f.x, f.y - 6, col, 15, i * 0.05));
+      break;
+    case 'bloodMoon':
+      hitAll(1.9, 'ult');
+      if (u.side === 'ally') u.hp = Math.min(u.maxHp, u.hp + Math.round(u.maxHp * 0.3));
+      addFx(b, { kind: 'bloodMoon', x: cxE, y: cyE - 26, r: 64, col, life: 1.1, t: 0 });
+      eachFoeFx((f, i) => { fxSlash(b, f.x, f.y - 8, rand(-1, 1), 18, '#ff7a8a', 0.22 + i * 0.04); });
+      break;
+    case 'darkJudgement':
+      hitAll(1.9, 'ult');
+      eachFoeFx((f, i) => { fxPillar(b, f.x, f.y - 8, col, 15, 100, 0.7, i * 0.05); fxBoom(b, f.x, f.y - 8, col, 24, 0.5, 0.1 + i * 0.05); });
+      addFx(b, { kind: 'darkWings', x: u.x, y: u.y - 22, col, life: 0.9, t: 0 });
+      fxRing(b, cxE, cyE - 8, '#2a1a3a', 8, 78, 0.65, 2.5);
+      break;
+    default:
+      hitAll(1.8, 'ult'); fxRing(b, cxE, cyE - 8, col, 8, 66, 0.6, 2.5);
   }
 }
 function onUnitDeath(b, u) {
   SFX.death(u.isBoss);
   addFx(b, { kind: 'die', x: u.x, y: u.y - 6, t: 0, life: 0.6, col: u.side === 'ally' ? '#ff8a8a' : '#ffd0a0' });
+  addFx(b, { kind: 'ring', x: u.x, y: u.y - 6, col: u.side === 'ally' ? '#ff8a8a' : '#ffd0a0', r0: 3, r1: 24, life: 0.35, w: 2, delay: 0, t: 0 });
+  if (u.isBoss) { shake(8); G.whiteFlash = Math.max(G.whiteFlash || 0, 0.7); fxBoom(b, u.x, u.y - 12, '#ffd76a', 60, 0.8); }
   if (u.side === 'enemy') {
     // 골드 드랍
     const info = b.info || { gold: 6, stage: 1 };
-    const gold = Math.round((info.gold || 6) * (u.isBoss ? 6 : 1) * rand(0.8, 1.2) * (SAVE.asc.hunter ? 1.25 : 1));
+    const teamGold = (b.mode === 'stage' && SAVE.team.includes('pirateCaptain')) ? 1.5 : 1;
+    const gold = Math.round((info.gold || 6) * (u.isBoss ? 6 : 1) * rand(0.8, 1.2) * teamGold);
     SAVE.gold += gold; SAVE.totalGold += gold; b.gained += gold;
-    G.drops.push({ kind: 'gold', x: u.x, y: u.y - 8, tx: LAYOUT.hud > 0 ? V.w - 60 : V.w - 60, ty: 12, t: 0, val: gold, done: false });
+    G.drops.push({ kind: 'gold', x: u.x, y: u.y - 8, tx: V.w - 60, ty: 12, t: 0, val: gold, done: false });
+    // 네크로맨서 패시브: 처치 시 아군 전체 회복
+    if (b.mode === 'stage' && SAVE.team.includes('necromancer')) {
+      const pct = SAVE.asc.necromancer ? 0.12 : 0.06;
+      for (const a of aliveOf(b, 'ally')) if (!a.dead) a.hp = Math.min(a.maxHp, a.hp + Math.round(a.maxHp * pct));
+    }
     // 아이템 드랍
-    const dropChance = u.isBoss ? 1 : 0.055 * (SAVE.asc.hunter ? 1.25 : 1);
+    const dropChance = u.isBoss ? 1 : 0.06;
     if (Math.random() < dropChance) {
       let rar = 0;
       const r = Math.random() + (u.isBoss ? 0.5 : 0) + (b.stage * 0.006);
@@ -710,15 +1219,14 @@ function onUnitDeath(b, u) {
           G.drops.push({ kind: 'item', x: u.x + rand(-8, 8), y: u.y - 10, tx: V.w - 30, ty: 12, t: 0, item: it2, done: false });
         }
       }
-      // 헌터 히든: 전투 중 장비 2개
-      if (b.itemsGained >= 2 && SAVE.team.includes('hunter')) checkAscend('hunter', 'items');
     }
   }
 }
+
 function addText(b, x, y, val, col, sc) {
   b.texts.push({ x, y, val: String(val), col, t: 0, life: sc > 1 ? 0.9 : 0.65, vy: sc > 1 ? -34 : -26, sc: sc || 1 });
 }
-function addFx(b, f) { b.fx.push(f); }
+function addFx(b, f) { if (f.t == null) f.t = 0; if (f.delay == null) f.delay = 0; b.fx.push(f); }
 
 function endBattle(b, win) {
   b.over = true;
@@ -729,6 +1237,8 @@ function endBattle(b, win) {
       SAVE.best = Math.max(SAVE.best, G.stage);
       SAVE.stage = G.stage;
       G.lastWinner = 'win';
+      // 스테이지 클리어 보상: 장비 상자·영웅 영입권·공명 정수 + 3~5스테이지마다 전술 보상 선택
+      grantStageRewards(b.info);
       if (SAVE.best >= 20) checkAscend('necromancer', 'stage');
       if (b.info.isBoss) {
         SAVE.bossKills++;
@@ -739,6 +1249,7 @@ function endBattle(b, win) {
       } else {
         SFX.win();
       }
+      G.whiteFlash = Math.max(G.whiteFlash || 0, 0.35);
       if (b.gained > 0) G.toast.push({ text: '+' + b.gained + 'G', col: '#ffd76a', t: 0 });
     } else {
       SFX.lose();
@@ -851,4 +1362,124 @@ function applyOffline() {
   G.awayGold = gold;
   G.toast.push({ text: '방치 보상 +' + gold + 'G', col: '#ffd76a', t: 0 });
   writeSave();
+}
+
+
+/* ═════════ 스테이지 클리어 보상 · 전술 선택 카드 ═════════ */
+function rollChestItem(stage, isBoss, minRar) {
+  let r = Math.random() + stage * 0.008 + (isBoss ? 0.45 : 0);
+  let rar = 0;
+  if (r > 1.42) rar = 5; else if (r > 1.2) rar = 4; else if (r > 0.98) rar = 3; else if (r > 0.72) rar = 2; else if (r > 0.42) rar = 1;
+  if (minRar != null && rar < minRar) rar = minRar;
+  rar = Math.min(5, rar);
+  return makeItem(rar);
+}
+function addItemToBag(it) {
+  SAVE.inv.push(it);
+  if (SAVE.inv.length > 28) {
+    let worst = 0;
+    for (let i = 1; i < SAVE.inv.length; i++) if (itemPower(SAVE.inv[i]) < itemPower(SAVE.inv[worst])) worst = i;
+    const sold = SAVE.inv.splice(worst, 1)[0];
+    SAVE.gold += itemPrice(sold);
+  }
+  return it;
+}
+const BUFF_DEFS = {
+  atk: { name: '공격력 +8%', col: '#ff8a6a' },
+  hp: { name: '최대 체력 +10%', col: '#7cf07c' },
+  spd: { name: '공격 속도 +6%', col: '#8fd0ff' },
+  crit: { name: '치명타 +4%', col: '#ffe27a' }
+};
+function makeTacticalChoices(stage, isBoss) {
+  const keys = Object.keys(BUFF_DEFS);
+  const bk = keys[stage % keys.length];
+  return [
+    { kind: 'chest', name: '희귀 장비 상자', desc: (isBoss ? '영웅 이상' : '희귀 이상') + ' 장비 1개 확정', col: '#4f9dff', minRar: isBoss ? 3 : 2, tag: '장비' },
+    { kind: 'ticket', name: '영웅 영입권', desc: '영혼 공명 영입 1회 무료', col: '#ffd76a', tag: '영입' },
+    { kind: 'buff', key: bk, name: '전투 버프 · ' + BUFF_DEFS[bk].name, desc: '아군 전체 ' + BUFF_DEFS[bk].name + ' (누적 적용)', col: BUFF_DEFS[bk].col, tag: '버프' }
+  ];
+}
+function grantStageRewards(info) {
+  if (!info) return;
+  const stage = info.stage, isBoss = !!info.isBoss;
+  const rewards = [];
+  // 1) 클리어 골드
+  const gold = Math.round((info.gold || 6) * 2.4 + stage * 4);
+  SAVE.gold += gold; SAVE.totalGold += gold;
+  rewards.push({ kind: 'gold', amount: gold });
+  // 2) 장비 상자 (매 스테이지 확정)
+  const chestItem = addItemToBag(rollChestItem(stage, isBoss));
+  rewards.push({ kind: 'chest', item: chestItem });
+  // 3) 영웅 영입권 (보스·3스테이지마다 확정 + 일반 22%)
+  if (isBoss || stage % 3 === 0 || Math.random() < 0.22) {
+    SAVE.tickets = (SAVE.tickets || 0) + 1;
+    rewards.push({ kind: 'ticket', amount: 1 });
+  }
+  // 4) 공명 정수 (보스 확정 / 일반 65%)
+  if (isBoss || Math.random() < 0.65) {
+    const n = 2 + Math.floor(stage / 4) + randi(0, 2);
+    SAVE.essence = (SAVE.essence || 0) + n;
+    rewards.push({ kind: 'essence', amount: n });
+  }
+  writeSave();
+  G.rewardQueue.push({ kind: 'clear', data: { stage, isBoss, rewards } });
+  // 5) 3~5스테이지마다 전술 보상 선택 카드 (3의 배수 또는 보스 스테이지)
+  if (stage % 3 === 0 || isBoss) {
+    SAVE.tacticalCount = (SAVE.tacticalCount || 0) + 1;
+    G.rewardQueue.push({ kind: 'tactical', data: { stage, isBoss, choices: makeTacticalChoices(stage, isBoss), t: 0, chosen: -1 } });
+    writeSave();
+  }
+  if (G.rewardQueue.length > 14) {
+    // 방치로 쌓인 보상이 너무 많으면 오래된 것부터 자동 처리
+    while (G.rewardQueue.length > 14) {
+      const q = G.rewardQueue.shift();
+      if (q.kind === 'tactical') applyTacticalChoice(q.data.choices[0], true);
+    }
+  }
+}
+function applyTacticalChoice(choice, silent) {
+  let res = null;
+  if (choice.kind === 'chest') {
+    const it = addItemToBag(rollChestItem(Math.max(1, G.stage || 1), false, choice.minRar));
+    res = { text: it.name, col: RAR[it.rarity].col, item: it };
+  } else if (choice.kind === 'ticket') {
+    SAVE.tickets = (SAVE.tickets || 0) + 1;
+    res = { text: '영웅 영입권 +1', col: '#ffd76a' };
+  } else if (choice.kind === 'buff') {
+    SAVE.buffs[choice.key] = (SAVE.buffs[choice.key] || 0) + 1;
+    res = { text: '전투 버프 · ' + BUFF_DEFS[choice.key].name, col: BUFF_DEFS[choice.key].col };
+  }
+  writeSave();
+  if (typeof refreshBattleTeam === 'function') refreshBattleTeam();
+  if (!silent && res) {
+    G.toast.push({ text: '전술 보상: ' + res.text, col: res.col, t: 0 });
+    G.rewardFlash = 0.6;
+  }
+  return res;
+}
+function updateRewards(dt) {
+  if (G.clearPopup) {
+    G.clearPopup.t += dt;
+    if (G.clearPopup.t > G.clearPopup.life) G.clearPopup = null;
+  }
+  if (G.tactical) {
+    const tc = G.tactical;
+    tc.t += dt;
+    if (SAVE.autoReward && tc.t > 1.15 && tc.chosen < 0) {
+      applyTacticalChoice(tc.choices[0], false);
+      if (typeof SFX !== 'undefined' && SFX.cardPick) SFX.cardPick();
+      G.tactical = null;
+    }
+  }
+  const canShow = G.screen === 'battle' && !G.rosterOpen && !G.recruitChar && !G.measure && !G.clearPopup && !G.tactical;
+  if (canShow && G.rewardQueue.length) {
+    const q = G.rewardQueue.shift();
+    if (q.kind === 'clear') {
+      G.clearPopup = { stage: q.data.stage, isBoss: q.data.isBoss, rewards: q.data.rewards, t: 0, life: 2.9 };
+      if (typeof SFX !== 'undefined' && SFX.chest) SFX.chest(q.data.isBoss ? 4 : 2);
+    } else if (q.kind === 'tactical') {
+      G.tactical = q.data;
+      if (typeof SFX !== 'undefined' && SFX.sparkle) SFX.sparkle();
+    }
+  }
 }

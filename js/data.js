@@ -34,7 +34,7 @@ const TAGS = {
   성역: { col: '#ffe27a', tiers: [2, 4], desc: ['받는 피해 -6%, 회복량 +20%', '받는 피해 -12%, 회복량 +40%'] },
   그림자: { col: '#b0b8d8', tiers: [2, 4], desc: ['치명타 +12%', '치명타 +26%, 공격속도 +8%'] },
   사제: { col: '#ffd6ea', tiers: [2], desc: ['회복량 +30%'] },
-  대장장이: { col: '#ffb86a', tiers: [2], desc: ['장비 공격력 +12%'] }
+  단련: { col: '#ffb86a', tiers: [2], desc: ['장비 공격력 +12%'] }
 };
 
 /* ══════════ 공명 등급 (E → SSS) ══════════ */
@@ -137,12 +137,12 @@ const CHARS = [
     }
   },
   {
-    id: 'smith', name: '강철 대장장이', role: '대장장이', tag: '대장장이', weapon: 'hammer', pk: 'forge',
+    id: 'smith', name: '강철 대장', role: '전사', tag: '단련', weapon: 'hammer', pk: 'forge',
     hp: 305, atk: 21, range: 15, cd: 0.92, speed: 28, row: 'front',
     pal: PAL({ H: '#cfd8e6', h: '#8f9db4', P: '#d93b3b', p: '#a8262c', M: '#5d6f90', m: '#3f4d68', G: '#f2c14e', C: '#c23a3a' }),
     look: { helm: '#cfd8e6', plume: '#d93b3b', apron: '#8a4a30', shoulders: '#5d6f90' },
-    passive: { name: '모루의 힘', desc: '아군 전체 장비 공격력 +8%' }, ult: { name: '대장간의 분노' },
-    hint: '모루의 불꽃이 거듭 타오르면',
+    passive: { name: '단련의 힘', desc: '아군 전체 장비 공격력 +8%' }, ult: { name: '불꽃 분쇄' },
+    hint: '강철이 천 번 불에 달궈지면',
     hidden: {
       name: '신화 대장군', desc: '공격력 +20%, 합성 대성공 확률 +10%',
       pal: { H: '#ffd35a', P: '#ffdd66', p: '#c2902a', M: '#b23a2a', m: '#7a2220', G: '#fff0a0' },
@@ -314,6 +314,83 @@ const CHARS = [
 ];
 const CH_BY_ID = {};
 CHARS.forEach(c => { CH_BY_ID[c.id] = c; });
+
+/* ══════════ 30종 캐릭터 2D 일러스트 외형 (ART 렌더러) ══════════ */
+const CHAR_ART = {
+  wanderer: { h: 33, build: 'hero', skin: '#f1c39a', skinD: '#c98f68', eye: '#2f5fa8', brow: 'sharp', hair: '#4a1d24', hair2: '#7a3034', hs: 'spiky', c1: '#8c3131', c2: '#2b2438', c3: '#d9a441', body: 'leather', armor: '#c7ccd8', shoulder: '#b9bfcc', cape: '#d33b3b', capeLen: 0.85, scarf: '#d33b3b', wcol: '#e8eef8', wcol2: '#d9a441', mouthSmile: false },
+  dragonKnight: { h: 35, build: 'tall', skin: '#e9c09a', skinD: '#c08e64', eye: '#3aa07a', brow: 'sharp', hair: '#2a5a4a', hs: 'short', c1: '#2e6a5a', c2: '#1e4a3e', c3: '#9fe0b0', body: 'scale', armor: '#3f8a72', shoulder: '#56a888', cape: '#1e4a3e', capeLen: 0.8, helm: '#3f7a6a', hg: 'horn', horns: '#c8e8a0', tail: 'dragon', tailCol: '#4a8a6a', wcol: '#bfe8c8', wcol2: '#c8e8a0' },
+  twinBlade: { h: 33, build: 'slim', skin: '#f0c8a2', skinD: '#c4966c', eye: '#c0c8e8', brow: 'sharp', hair: '#c8d2e2', hair2: '#eef4ff', hs: 'spiky', c1: '#4a4a6a', c2: '#2a2a44', c3: '#c04a4a', body: 'leather', armor: '#8a8aa8', shoulder: '#5c5c84', scarf: '#c04a4a', cape: '#3a3450', capeLen: 0.45, dual: true, wcol: '#e8eef8', wcol2: '#c04a4a' },
+  desertAssassin: { h: 33, build: 'slim', skin: '#b9805a', skinD: '#8a5a3a', eye: '#ffd76a', brow: 'sharp', hs: 'none', c1: '#e0c890', c2: '#8a6a3a', c3: '#ffe27a', body: 'cloth', shoulder: '#8a6a3a', cape: '#c8a050', capeLen: 0.6, hat: 'turban', hatCol: '#c8a050', mask: '#3a2a2a', scarf: '#e0c890', dual: true, wcol: '#f2e2b0', wcol2: '#ffe27a' },
+  bard: { h: 31, build: 'slim', skin: '#f4cfa8', skinD: '#cfa478', eye: '#8a5ad0', brow: 'soft', hair: '#e8c060', hair2: '#ffe79a', hs: 'short', c1: '#7a52a8', c2: '#52367a', c3: '#ffe27a', body: 'robe', robe: true, hood: '#5a3a8a', feather: '#e8434a', cape: '#52367a', capeLen: 0.8, offhand: 'lute', wcol: '#ffd76a', wcol2: '#ffe27a', blush: true, mouthSmile: true },
+  dragonborn: { h: 35, build: 'tall', skin: '#7fbf8a', skinD: '#4a8a5a', eye: '#ffd35a', glow: '#ffd35a', hs: 'none', horns: '#c8e8a0', hornBig: true, c1: '#6a9a6a', c2: '#2e4a34', c3: '#c8e8a0', body: 'scale', belly: '#cff0c8', armor: '#4f7a52', shoulder: '#82b282', cape: '#2e4a34', capeLen: 0.7, tail: 'dragon', tailCol: '#4a8a6a', wcol: '#bff0c0', wcol2: '#c8e8a0' },
+  pirateCaptain: { h: 34, build: 'bulky', skin: '#d9a878', skinD: '#a87a50', eye: '#3a2a2a', brow: 'angry', hair: '#1e1a24', hair2: '#3a3344', hs: 'long', beard: '#1e1a24', c1: '#8a2a2a', c2: '#2a2030', c3: '#e0b04a', body: 'cloth', shoulder: '#c8a050', cape: '#7a2222', capeLen: 0.7, hat: 'pirate', hatCol: '#241a22', eyepatch: true, wcol: '#d8d8e0', wcol2: '#c8a050' },
+  guardian: { h: 35, build: 'bulky', skin: '#e9c09a', skinD: '#c08e64', eye: '#4a7ac0', hs: 'none', c1: '#3f6c9e', c2: '#274a72', c3: '#8fd0ff', body: 'plate', armor: '#a8b4cc', shoulder: '#c8d2e2', helm: '#a8b4cc', hg: 'helm', plume: '#8fd0ff', cape: '#274a72', capeLen: 0.7, offhand: 'shieldBig', shieldCol: '#5f8fc0', wcol: '#dfe6f2', wcol2: '#8fd0ff' },
+  paladin: { h: 34, build: 'hero', skin: '#f4cfa8', skinD: '#cfa478', eye: '#3a7ad0', brow: 'sharp', hair: '#f0d070', hair2: '#fff0a0', hs: 'short', c1: '#e9e2cf', c2: '#b6ad97', c3: '#f2c14e', body: 'plate', armor: '#f2c14e', shoulder: '#fff0b0', helm: '#f2c14e', hg: 'helm', plume: '#fff7c0', halo: '#fff7c0', cape: '#f4f0e2', capeLen: 0.95, wcol: '#fff2b0', wcol2: '#ffd76a', aura: '#fff2a0',
+    asc: { armor: '#fff8e0', shoulder: '#ffffff', helm: '#fff0b0', plume: '#fffbe0', halo: '#fffbe0', cape: '#ffffff', c1: '#ffffff', c3: '#fff7c0', wcol: '#ffffff', wcol2: '#fff7c0', aura: '#ffe27a' } },
+  smith: { h: 34, build: 'bulky', skin: '#e0a878', skinD: '#b07848', eye: '#3a3a4a', brow: 'angry', hair: '#3a2a22', hs: 'short', c1: '#5d6f90', c2: '#3f4d68', c3: '#f2c14e', body: 'plate', armor: '#b6c2d6', shoulder: '#8a9ab8', helm: '#cfd8e6', hg: 'helm', plume: '#d93b3b', cape: '#8a2a2a', capeLen: 0.45, wcol: '#dfe6f2', wcol2: '#d9a441',
+    asc: { c1: '#b23a2a', armor: '#ffd35a', shoulder: '#ffb84a', helm: '#ffd35a', plume: '#ffe27a', c2: '#7a2220', cape: '#7a2220', wcol: '#fff0a0', wcol2: '#ffd35a', aura: '#ffc63f' } },
+  stoneGolem: { h: 40, build: 'golem', skin: '#8a8a7a', skinD: '#5a5a50', eye: '#ffd35a', glow: '#ffd35a', hs: 'none', c1: '#7a7a70', c2: '#5a5a52', c3: '#c8a050', body: 'rock', shoulder: '#8f8f80', beltMoss: '#6a8a4a', weapon: 'none', wcol: '#8a8a7a' },
+  abyssWarden: { h: 36, build: 'bulky', skin: '#bfa8d8', skinD: '#8f78a8', eye: '#d38bff', glow: '#d38bff', hs: 'none', c1: '#3a2a5a', c2: '#241a3a', c3: '#7a5ab0', body: 'plate', armor: '#4a3a6a', shoulder: '#6a4a9a', helm: '#2a2a40', hg: 'horn', horns: '#7a5ab0', cape: '#1c1230', capeLen: 0.95, offhand: 'shield', shieldCol: '#3a2a5a', wcol: '#b26bf0', wcol2: '#7a5ab0', aura: '#b26bf0' },
+  clockwork: { h: 34, build: 'robot', skin: '#b0b0a0', skinD: '#7a7a6a', glow: '#8ff7ff', eye: '#8ff7ff', hs: 'none', c1: '#b0b0a0', c2: '#6a6a5a', c3: '#ffd35a', body: 'robot', armor: '#d0d0c0', shoulder: '#8a8a7a', robotHead: '#9a9a8a', key: '#ffd35a', wcol: '#d8d8d0', wcol2: '#ffd35a', aura: '#8ff7ff' },
+  moonElf: { h: 33, build: 'slim', skin: '#f6d9b8', skinD: '#cfa880', eye: '#3fa0e8', brow: 'soft', hair: '#e8e0c8', hair2: '#fff8e8', hs: 'long', ears: 'elf', earCol: '#f6d9b8', c1: '#3a4a8a', c2: '#26345e', c3: '#d8e8ff', body: 'leather', armor: '#c8d8ff', shoulder: '#c8d8ff', cape: '#2a3a6a', capeLen: 0.9, quiver: true, wcol: '#c8b88a', wcol2: '#d8e8ff', blush: true, mouthSmile: true },
+  saintess: { h: 31, build: 'slim', skin: '#f8dcc0', skinD: '#d0b090', eye: '#5a8ad0', brow: 'soft', hair: '#f4e6c8', hair2: '#fffbe8', hs: 'flow', c1: '#ffffff', c2: '#d8d2c0', c3: '#ffe27a', body: 'robe', robe: true, veil: '#ffffff', halo: '#fff7c0', cape: '#f4f0e2', capeLen: 0.55, wcol: '#ffe27a', wcol2: '#fff7c0', aura: '#fff2a0', blush: true, mouthSmile: true },
+  blossomDancer: { h: 31, build: 'slim', skin: '#f8dcc4', skinD: '#d0a890', eye: '#d85a9a', brow: 'soft', hair: '#ffb0d0', hair2: '#ffe0ec', hs: 'twin', tiara: '#ffd0e0', c1: '#ff9ac0', c2: '#d86a9a', c3: '#fff0a0', body: 'robe', robe: true, skirt: '#ff7aa8', sash: '#fff0a0', scarf: '#ffb0d0', offhand: 'fan', fanCol: '#ff9ac0', wcol: '#ffe8f0', wcol2: '#ffd0e0', blush: true, mouthSmile: true },
+  valkyrie: { h: 34, build: 'tall', skin: '#f4d6b8', skinD: '#cfa888', eye: '#5a7ae0', brow: 'soft', hair: '#e8e8ff', hair2: '#ffffff', hs: 'long', c1: '#c8d8ff', c2: '#8a9ac8', c3: '#ffe27a', body: 'plate', armor: '#e8eef8', shoulder: '#ffffff', tiara: '#ffe27a', wings: { t: 'feather', c1: '#ffffff', c2: '#c8d8ff' }, cape: '#c8d8ff', capeLen: 0.8, wcol: '#e8f0ff', wcol2: '#ffe27a', blush: true, mouthSmile: true },
+  siren: { h: 32, build: 'slim', skin: '#c8f0e8', skinD: '#7ac0c0', eye: '#2a86b8', brow: 'soft', hair: '#5fd0e8', hair2: '#a8f0ff', hs: 'flow', ears: 'elf', earCol: '#c8f0e8', c1: '#2a86b8', c2: '#1a5a80', c3: '#d6f4ff', body: 'cloth', tail: 'mer', tailCol: '#4fb7ff', tailCol2: '#2a86b8', tiara: '#8ff7ff', wcol: '#8ff7ff', wcol2: '#d6f4ff', aura: '#5fd0ff', blush: true, mouthSmile: true },
+  catRogue: { h: 30, build: 'chibi', skin: '#f6d2a8', skinD: '#cfa06a', eye: '#5a8a4a', brow: 'soft', hair: '#e8a050', hair2: '#ffd090', hs: 'short', ears: 'cat', earCol: '#e8a050', tail: 'cat', tailCol: '#e8a050', c1: '#f0b870', c2: '#c08a48', c3: '#ffe27a', body: 'leather', scarf: '#c04a4a', armor: '#ffe0b0', shoulder: '#f0b870', dual: true, wcol: '#e8eef8', wcol2: '#c04a4a', blush: true, mouthSmile: true },
+  babyDragon: { h: 25, build: 'chibi', skin: '#8fe0b0', skinD: '#5ab080', eye: '#ffd35a', glow: '#ffd35a', hs: 'none', horns: '#d0ffe0', wings: { t: 'dragon', c1: '#a8f0c8', c2: '#5ab080' }, tail: 'dragon', tailCol: '#8fe0b0', c1: '#a8f0c8', c2: '#5ab080', c3: '#ffe27a', body: 'dragon', belly: '#e8fff0', wcol: '#8fe0b0', blush: true },
+  pumpkinFairy: { h: 27, build: 'chibi', skin: '#ffe0b0', skinD: '#d0a870', eye: '#3a2a2a', brow: 'soft', hair: '#ff9a2a', hair2: '#ffc04a', hs: 'short', pumpkin: '#ff9a2a', wings: { t: 'fairy', c1: '#ffe27a', c2: '#ff9a2a' }, c1: '#7a3a9a', c2: '#4e2464', c3: '#ffd35a', body: 'robe', robe: true, wcol: '#ff9a2a', wcol2: '#ffe27a', aura: '#ff9a2a' },
+  gumiho: { h: 32, build: 'slim', skin: '#f8dcc0', skinD: '#d0b090', eye: '#d08a2a', brow: 'soft', hair: '#e8a050', hair2: '#ffd090', hs: 'flow', ears: 'fox', earCol: '#e8a050', tail: 'fox9', tailN: 5, tailCol: '#ffd9a0', tailCol2: '#fff3e0', c1: '#ffffff', c2: '#e0d0c0', c3: '#ffe27a', body: 'robe', robe: true, skirt: '#ffd9a0', sash: '#ffd9a0', scarf: '#ffd9a0', wcol: '#ffb86a', wcol2: '#fff3e0', blush: true, mouthSmile: true, halo: null },
+  shadowNinja: { h: 33, build: 'slim', skin: '#e8c8a8', skinD: '#b89878', eye: '#ff5a5a', glow: '#ff5a5a', hs: 'pony', hair: '#1a1a28', mask: '#2a2a3a', c1: '#2a2a3a', c2: '#181824', c3: '#8a2a3a', body: 'cloth', scarf: '#8a2a3a', shoulder: '#3a3a50', dual: true, wcol: '#c8d2e2', wcol2: '#8a2a3a' },
+  bloodAssassin: { h: 33, build: 'slim', skin: '#e8dcd8', skinD: '#b8a8a8', eye: '#ff3a3a', glow: '#ff3a3a', hair: '#3a1020', hs: 'short', hood: '#3a1020', c1: '#6a1020', c2: '#40080f', c3: '#ff6a6a', body: 'leather', cape: '#4a0a14', capeLen: 0.8, scarf: '#8a0a18', dual: true, wcol: '#ff6a6a', wcol2: '#ffd35a', aura: '#ff3a3a' },
+  steampunkGunner: { h: 33, build: 'hero', skin: '#f0c8a0', skinD: '#c69868', eye: '#3a8a9a', brow: 'sharp', hair: '#6a4a30', hair2: '#8a6a48', hs: 'short', goggles: true, c1: '#6a5a4a', c2: '#3a2a20', c3: '#ffd35a', body: 'leather', armor: '#c8a050', shoulder: '#8a6a4a', cape: '#3a2a20', capeLen: 0.4, wcol: '#8a8a7a', wcol2: '#ffd35a' },
+  pyromancer: { h: 32, build: 'slim', skin: '#f4d0b0', skinD: '#cfa884', eye: '#ffe9a0', glow: '#ff7a2a', hs: 'flame', hair: '#ff5a2a', hair2: '#ffb23a', hat: 'witch', hatCol: '#3a1a2a', c1: '#e8543a', c2: '#a63222', c3: '#ffd35a', body: 'robe', robe: true, cape: '#7a2a1a', capeLen: 0.4, wcol: '#ff7a2a', wcol2: '#ffe27a', aura: '#ff7a2a' },
+  frostQueen: { h: 33, build: 'tall', skin: '#f0f6ff', skinD: '#b8cfe8', eye: '#3fa8ff', brow: 'soft', hair: '#cfe8ff', hair2: '#ffffff', hs: 'flow', iceCrown: '#9fe8ff', c1: '#cfe8ff', c2: '#9fc0e0', c3: '#9fe8ff', body: 'robe', robe: true, cape: '#bfe0ff', capeLen: 0.95, wcol: '#4fb7ff', wcol2: '#e0f4ff', aura: '#9fe8ff', blush: true, mouthSmile: true },
+  necromancer: { h: 33, build: 'slim', skin: '#c8d8c0', skinD: '#8fa888', eye: '#8fdc6a', glow: '#8fdc6a', hood: '#1a2a1a', hs: 'none', c1: '#2a3a2a', c2: '#182418', c3: '#8fdc6a', body: 'robe', robe: true, cape: '#182418', capeLen: 0.85, wcol: '#8fdc6a', wcol2: '#d0ffb0', aura: '#8fdc6a',
+    asc: { hood: '#3a2a4a', c1: '#4a3a5a', c2: '#2a1e34', c3: '#d38bff', skull: true, glow: '#d38bff', eye: '#d38bff', crown: '#8fdc6a', cape: '#2a1e34', wcol: '#d38bff', wcol2: '#8fdc6a', aura: '#8fdc6a' } },
+  vampireCount: { h: 35, build: 'tall', skin: '#f0e8f0', skinD: '#c0b0c8', eye: '#ff3a3a', glow: '#ff3a3a', brow: 'sharp', hair: '#1a1018', hair2: '#40304a', hs: 'short', c1: '#2a0a14', c2: '#18060c', c3: '#ffd35a', body: 'cloth', armor: '#8a0a20', shoulder: '#5a0a18', cape: '#8a0a20', capeLen: 1.0, collar: '#8a0a20', crown: '#2a0a10', wcol: '#ff3a3a', wcol2: '#ff6a6a', aura: '#ff3a3a',
+    asc: { hair: '#ffffff', hair2: '#f0f0ff', c1: '#4a0a18', armor: '#ff3a5a', shoulder: '#8a0a20', eye: '#ffe27a', glow: '#ffe27a', cape: '#c00a28', crown: '#ffe27a', wcol: '#ff5a6a', wcol2: '#ffe27a', aura: '#ff3a5a' } },
+  fallenAngel: { h: 35, build: 'tall', skin: '#e0d8e8', skinD: '#b0a8c0', eye: '#b26bf0', glow: '#b26bf0', hs: 'long', hair: '#2a2030', hair2: '#4a3a5a', c1: '#3a2a4a', c2: '#241a34', c3: '#b26bf0', body: 'plate', armor: '#4a3a5a', shoulder: '#6a4a8a', wings: { t: 'bat', c1: '#4a3a6a', c2: '#2a2030' }, halo: '#6a3a8a', cape: '#1a1224', capeLen: 0.95, wcol: '#b26bf0', wcol2: '#6a4a9a', aura: '#b26bf0' }
+};
+
+/* ══════════ 고유 스킬 & 궁극기 (마나 100% 발동) ══════════ */
+const CHAR_SKILLS = {
+  wanderer: { skill: { name: '질풍 연참', desc: '적 3명에게 연속 베기', cd: 6.5 }, ult: { name: '섬광 연참', fx: 'swordwave', col: '#ff7a5a' } },
+  dragonKnight: { skill: { name: '용창 관통', desc: '전방 적을 꿰뚫는 창격', cd: 7 }, ult: { name: '용창 폭풍', fx: 'dragon', col: '#7fe0a8' } },
+  twinBlade: { skill: { name: '쌍검 회전', desc: '주변 적 2명에게 회전 베기', cd: 6 }, ult: { name: '십자 참격', fx: 'crossSlash', col: '#d8e0ff' } },
+  desertAssassin: { skill: { name: '모래 칼날', desc: '적 2명에게 모래 칼날 투척', cd: 6 }, ult: { name: '모래 폭풍', fx: 'sandstorm', col: '#ffd98a' } },
+  bard: { skill: { name: '용기의 노래', desc: '아군 전체 회복 + 공격력 증가', cd: 9 }, ult: { name: '대합창', fx: 'aria', col: '#ffd76a' } },
+  dragonborn: { skill: { name: '용의 숨결', desc: '전방 적 3명에게 화염 숨결', cd: 7 }, ult: { name: '용의 포효', fx: 'fireBreath', col: '#ff9a3a' } },
+  pirateCaptain: { skill: { name: '포격', desc: '적 하나에게 대포 폭발', cd: 7 }, ult: { name: '현상금 사냥', fx: 'cannon', col: '#ffb84a' } },
+  guardian: { skill: { name: '방패 강타', desc: '주변 적에게 강타 + 기절', cd: 7 }, ult: { name: '철벽 진형', fx: 'aegis', col: '#8fd0ff' } },
+  paladin: { skill: { name: '신성한 베기', desc: '전방 적 2명에게 성광 베기', cd: 6.5 }, ult: { name: '심판의 빛', fx: 'holyBeams', col: '#ffe27a' } },
+  smith: { skill: { name: '분쇄 강타', desc: '주변 적에게 망치 강타', cd: 7 }, ult: { name: '불꽃 분쇄', fx: 'hammer', col: '#ff9a3a' } },
+  stoneGolem: { skill: { name: '대지 강타', desc: '전방 적에게 바위 충격파', cd: 8 }, ult: { name: '대지 붕괴', fx: 'quake', col: '#ffd35a' } },
+  abyssWarden: { skill: { name: '심연의 손아귀', desc: '적 하나를 끌어와 기절', cd: 7 }, ult: { name: '심연의 심판', fx: 'vortex', col: '#b26bf0' } },
+  clockwork: { skill: { name: '기관 과부하', desc: '자신 공격속도 급증 + 충격파', cd: 8 }, ult: { name: '태엽 폭주', fx: 'overload', col: '#8ff7ff' } },
+  moonElf: { skill: { name: '달빛 관통 화살', desc: '관통하는 달빛 화살', cd: 5.5 }, ult: { name: '달의 화살', fx: 'moonArrows', col: '#bfe8ff' } },
+  saintess: { skill: { name: '치유의 기도', desc: '가장 다친 아군 회복', cd: 6 }, ult: { name: '성역', fx: 'holySanct', col: '#fff2a0' } },
+  blossomDancer: { skill: { name: '꽃잎 베기', desc: '적 2명에게 꽃잎 베기', cd: 6 }, ult: { name: '만개', fx: 'petals', col: '#ff9ac0' } },
+  valkyrie: { skill: { name: '관통 창격', desc: '일직선 적 2명 관통', cd: 6 }, ult: { name: '별의 창', fx: 'starfall', col: '#dfe8ff' } },
+  siren: { skill: { name: '매혹의 노래', desc: '적 1명 매혹(기절) + 물결', cd: 8 }, ult: { name: '파도의 합창', fx: 'tidal', col: '#5fd0ff' } },
+  catRogue: { skill: { name: '할퀴기', desc: '적 1명에게 3연속 할퀴기', cd: 5.5 }, ult: { name: '할퀴기 난무', fx: 'claws', col: '#ffd76a' } },
+  babyDragon: { skill: { name: '불꽃 뿜기', desc: '적에게 작은 불꽃 폭발', cd: 6 }, ult: { name: '드래곤 브레스', fx: 'fireBreath', col: '#ff8a3a' } },
+  pumpkinFairy: { skill: { name: '호박탄', desc: '적 2명에게 호박 폭탄', cd: 6 }, ult: { name: '대형 호박 폭격', fx: 'pumpkins', col: '#ff9a2a' } },
+  gumiho: { skill: { name: '홀림', desc: '적 1명 기절 + 여우불', cd: 7 }, ult: { name: '구미호의 불꽃', fx: 'foxfire', col: '#ffb86a' } },
+  shadowNinja: { skill: { name: '그림자 찌르기', desc: '가장 약한 적에게 치명타', cd: 5.5 }, ult: { name: '그림자 분신', fx: 'clones', col: '#c8b8ff' } },
+  bloodAssassin: { skill: { name: '출혈 베기', desc: '적 1명 출혈 + 체력 흡수', cd: 6 }, ult: { name: '붉은 손아귀', fx: 'bloodGrasp', col: '#ff4a5a' } },
+  steampunkGunner: { skill: { name: '기관총 난사', desc: '무작위 적에게 5연사', cd: 6 }, ult: { name: '증기 폭발', fx: 'gatling', col: '#ffd35a' } },
+  pyromancer: { skill: { name: '작열 폭발', desc: '적 2명에게 화염 폭발', cd: 6.5 }, ult: { name: '화염 폭풍', fx: 'meteor', col: '#ff7a2a' } },
+  frostQueen: { skill: { name: '빙결 파동', desc: '적 2명 빙결 + 둔화', cd: 6.5 }, ult: { name: '서리 폭풍', fx: 'frostStorm', col: '#9fe8ff' } },
+  necromancer: { skill: { name: '망자 소환', desc: '해골 병사 1명 소환', cd: 8 }, ult: { name: '망자의 군세', fx: 'necro', col: '#8fdc6a' } },
+  vampireCount: { skill: { name: '피의 갈증', desc: '적 1명 흡혈 + 공격력 증가', cd: 6 }, ult: { name: '붉은 만찬', fx: 'bloodMoon', col: '#ff3a5a' } },
+  fallenAngel: { skill: { name: '타락한 깃털', desc: '적 2명에게 암흑 깃털', cd: 6.5 }, ult: { name: '타락의 심판', fx: 'darkJudgement', col: '#b26bf0' } }
+};
+CHARS.forEach(c => {
+  if (CHAR_ART[c.id]) c.art = CHAR_ART[c.id];
+  const sk = CHAR_SKILLS[c.id];
+  if (sk) { c.skill = sk.skill; c.ult = Object.assign({}, c.ult, sk.ult); }
+});
 
 /* 스프라이트 캐시 */
 CHARS.forEach(def => {
