@@ -1,6 +1,7 @@
-"""라운드6 검증 — 전장 2D 관절(본) 리깅 전면 개편 (js/rig.js)
-   · 30종 영웅 + 적·보스: 걷기(발 접지·180° 위상차·리프트), 공격(와인드업→다운스윙·검기 궤적),
-     음유시인 스트럼, 궁수 활시위 당김, 지팡이 시전, 방패 방어 자세, 적/보스 리깅
+"""라운드6 검증 — 전장 2D 관절(본) 리깅 (js/rig.js · R6-SD 아담한 치비 비율)
+   · 아담한 SD 치비 비율(영웅 7개 빌드·2족 적 모두 2.0~2.2등신, 콤팩트 전신 높이, 발 접지 y=0)
+   · 와인드업 손이 큰 머리 실루엣을 가리지 않음 · 걷기(180° 위상차·리프트·바운스)
+   · 공격(와인드업→다운스윙·검기 궤적), 음유시인 스트럼, 궁수 활시위 당김, 지팡이 시전, 방패 방어 자세, 적/보스 리깅
    · 전장 렌더 경로가 RIG.drawHero / RIG.drawEnemy 를 실제로 호출하는지 계측
 """
 import sys, json
@@ -31,6 +32,57 @@ check("bard uses lute style & lute offhand; moonElf bow; saintess/pyromancer sta
   const s = id => RIG.specOf(id, false);
   return s('bard').style === 'lute' && s('moonElf').style === 'bow' && s('saintess').style === 'staff' && s('pyromancer').style === 'staff'
     && s('guardian').shield && s('abyssWarden').shield && s('catRogue').dual && s('stoneGolem').style === 'golem' && s('steampunkGunner').style === 'gun';
+})()"""))
+
+# ── 1b) 아담한 SD 치비 비율 (2.0~2.2등신) · 콤팩트 전신 높이 · 발 접지 ──
+check("SD chibi proportions: every hero build is 2.0-2.2 heads tall and compact (<= 96 design units)", ev("""(() => {
+  const bad = []; const seen = {};
+  for (const c of CHARS) {
+    const sp = RIG.specOf(c.id, false);
+    if (seen[sp.build]) continue; seen[sp.build] = 1;
+    const p = RIG.heroPose(c.id, { t: 1, seed: 0.2 });
+    const H = -(p.headC.y - p.headR), D = p.headR * 2, ratio = H / D;
+    if (!(ratio >= 2.0 && ratio <= 2.2) || H > 96) bad.push(sp.build + ':' + ratio.toFixed(2) + '/H' + H.toFixed(1));
+  }
+  return bad.length === 0 ? true : bad.join(',');
+})()"""), ev("""(() => { const seen = {}, o = []; for (const c of CHARS) { const sp = RIG.specOf(c.id, false); if (seen[sp.build]) continue; seen[sp.build] = 1; const p = RIG.heroPose(c.id, { t: 1, seed: 0.2 }); const H = -(p.headC.y - p.headR); o.push(sp.build + ' ' + (H / (p.headR * 2)).toFixed(2) + '등신(H' + H.toFixed(0) + ')'); } return o.join(', '); })()"""))
+check("SD chibi proportions: biped enemies (goblin/skeleton/skelCap/lavaLord) are 2.0-2.2 heads tall", ev("""(() => {
+  const bad = [], o = [];
+  for (const k of ['goblin','skeleton','skelCap','lavaLord']) {
+    const p = RIG.enemyPose(k, { t: 1, seed: 0.2 });
+    const H = -(p.headC.y - p.headR), D = p.headR * 2, ratio = H / D;
+    o.push(k + ' ' + ratio.toFixed(2));
+    if (!(ratio >= 2.0 && ratio <= 2.2)) bad.push(k + ':' + ratio.toFixed(2));
+  }
+  return bad.length === 0 ? o.join(',') : bad.join(',');
+})()"""))
+check("SD chibi idle: feet still planted on ground y=0 for all hero builds & biped enemies", ev("""(() => {
+  const bad = [];
+  for (const c of CHARS) {
+    const sp = RIG.specOf(c.id, false); if (sp.merTail) continue;
+    const p = RIG.heroPose(c.id, { t: 1, seed: 0.2 });
+    const low = Math.max(p.legF.ankle.y + p.footDrop, p.legB.ankle.y + p.footDrop);
+    if (Math.abs(low) > 0.06) bad.push(c.id + ':' + low.toFixed(2));
+  }
+  for (const k of ['goblin','skeleton','skelCap','lavaLord']) {
+    const p = RIG.enemyPose(k, { t: 1, seed: 0.2 });
+    const low = Math.max(p.legF.ankle.y + p.B.footDrop, p.legB.ankle.y + p.B.footDrop);
+    if (Math.abs(low) > 0.08) bad.push(k + ':' + low.toFixed(2));
+  }
+  return bad.length === 0 ? true : bad.slice(0, 5).join(',');
+})()"""))
+check("SD chibi windup: raised weapon hand swings clear of the big head silhouette (no arm across the face)", ev("""(() => {
+  const bad = [];
+  for (const c of CHARS) {
+    const sp = RIG.specOf(c.id, false);
+    if (!['sword','great','axe','hammer','dagger','dual','staff','orb','golem'].includes(sp.style)) continue;
+    for (const o of [{ atkP: 0.22 }, { castP: 0.38 }]) {
+      const p = RIG.heroPose(c.id, Object.assign({ t: 1, seed: 0.2 }, o));
+      const d = Math.hypot(p.armA.hand.x - p.headC.x, p.armA.hand.y - p.headC.y) - p.headR;
+      if (d < -0.5) bad.push(c.id + ':' + d.toFixed(1));
+    }
+  }
+  return bad.length === 0 ? true : bad.slice(0, 5).join(',');
 })()"""))
 
 # ── 2) 포즈 유한성: 30종 × (idle/walk/atk wind/atk strike/cast) NaN 없음 ──
@@ -91,18 +143,20 @@ check("walk: planted (lowest) foot stays on ground y≈0 every phase (no floatin
   }
   return bad.length === 0 ? true : bad.slice(0, 4).join(',');
 })()"""))
-check("walk: swing foot lifts off ground (>2 design units) mid-stride", ev("""(() => {
-  let lifted = 0, tot = 0;
+check("walk: swing foot lifts off ground (>3 design units) every stride (SD leg length)", ev("""(() => {
+  const bad = []; let tot = 0;
   for (const c of CHARS) {
     const sp = RIG.specOf(c.id, false); if (sp.merTail) continue;
-    const p = RIG.heroPose(c.id, { t: 1, seed: 0.2, moving: true, walkPhase: 0.6 });
-    const sF = p.legF.ankle.y + p.footDrop, sB = p.legB.ankle.y + p.footDrop;
-    const higher = Math.min(sF, sB);
+    let mx = 0;
+    for (let i = 0; i < 16; i++) {
+      const p = RIG.heroPose(c.id, { t: 1, seed: 0.2, moving: true, walkPhase: i * Math.PI / 8 });
+      const sF = p.legF.ankle.y + p.footDrop, sB = p.legB.ankle.y + p.footDrop;
+      mx = Math.max(mx, -Math.min(sF, sB));   // 가장 낮은 발도 들리는 최대 리프트
+    }
     tot++;
-    if (higher < -1.5) lifted++;
-    else if (!sp.merTail) { /* 소형/치비도 최소 리프트 검사 */ }
+    if (mx < 3.0) bad.push(c.id + ':' + mx.toFixed(1));
   }
-  return lifted >= 26 ? (lifted + '/' + tot) : (lifted + '/' + tot);
+  return bad.length === 0 ? (tot + ' heroes lift >= 3') : bad.slice(0, 5).join(',');
 })()"""))
 check("walk: body bobs naturally (pelvis y varies over stride, not static)", ev("""(() => {
   const p1 = RIG.heroPose('wanderer', { t: 1, seed: 0.2, moving: true, walkPhase: Math.PI / 2 });
@@ -120,8 +174,8 @@ check("melee swing (wanderer): windup raises blade tip up/back, strike slashes t
   const idle = RIG.heroPose('wanderer', { t: 1, seed: 0.2 });
   const wind = RIG.heroPose('wanderer', { t: 1, seed: 0.2, atkP: 0.22 });
   const strike = RIG.heroPose('wanderer', { t: 1, seed: 0.2, atkP: 0.42 });
-  // 와인드업: 팁이 머리 위로 올라가고 뒤쪽(또는 위)으로
-  const windUp = wind.tip.y < idle.tip.y - 8 && wind.tip.y < -80;
+  // 와인드업: 칼끝이 어깨·목 위로 올라가고 몸 뒤(-x)쪽으로
+  const windUp = wind.tip.y < idle.tip.y - 8 && wind.tip.y < wind.neck.y - 5 && wind.tip.x < wind.pelvis.x - 10;
   // 다운스윙: 팁이 앞(+x) & 아래로 크게 이동
   const down = strike.tip.x > wind.tip.x + 20 && strike.tip.y > wind.tip.y + 35;
   return windUp && down && wind.trail < 0.15 && strike.trail > 0.4;
@@ -189,7 +243,7 @@ check("moonElf bow: draw ramps up, string hand pulls back to anchor, then snaps 
 check("moonElf bow: aiming arm extends forward to aim & bow hand x far in front", ev("""(() => {
   const idle = RIG.heroPose('moonElf', { t: 1, seed: 0.2 });
   const aim = RIG.heroPose('moonElf', { t: 1, seed: 0.2, atkP: 0.5 });
-  return aim.armA.hand.x > idle.armA.hand.x + 3 && aim.armA.hand.x > aim.pelvis.x + 12 && aim.armA.hand.y < -50;
+  return aim.armA.hand.x > idle.armA.hand.x + 3 && aim.armA.hand.x > aim.pelvis.x + 12 && aim.armA.hand.y < aim.pelvis.y - 8;
 })()"""))
 check("moonElf: bow geometry helper lays string top/bottom tips apart with pull point at draw hand", ev("""(() => {
   const p = RIG.heroPose('moonElf', { t: 1, seed: 0.2, atkP: 0.55 });
@@ -288,8 +342,8 @@ check("lavaLord boss: great sword windup high overhead -> huge forward slam + ca
   const wind = RIG.enemyPose('lavaLord', { t: 1, seed: 0.2, atkP: 0.24 });
   const strike = RIG.enemyPose('lavaLord', { t: 1, seed: 0.2, atkP: 0.44 });
   const cast = RIG.enemyPose('lavaLord', { t: 1, seed: 0.2, castP: 0.38 });
-  return wind.tip.y < -100 && strike.tip.y > wind.tip.y + 45 && strike.tip.x > wind.tip.x + 15
-    && idle.cape.length === 5 && cast.tip.y < -100 && RIG.specOf('warrior', false) !== undefined;
+  return wind.tip.y < wind.headC.y - 10 && strike.tip.y > wind.tip.y + 45 && strike.tip.x > wind.tip.x + 15
+    && idle.cape.length === 5 && cast.tip.y < cast.headC.y - 10 && RIG.specOf('warrior', false) !== undefined;
 })()"""))
 check("enemy heights: bosses larger than minions; gold goblin slightly larger", ev("""(() => {
   const g = RIG.enemyHeight('goblin', {}), gg = RIG.enemyHeight('goblin', { goldGoblin: true });

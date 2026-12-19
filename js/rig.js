@@ -6,6 +6,8 @@
      (root → pelvis → torso → head / cape / backLeg·frontLeg / backArm·frontArm → weapon)
      를 매 프레임 포즈 계산 후 고해상도 캔버스에 직접 벡터 렌더링한다.
    - 좌표계: 설계 단위 100 = 표준 영웅 전신 높이. y는 아래로(+), 지면 y=0.
+   - R6-SD: 아담한 SD 치비 비율(모든 영웅 빌드·2족 적 약 2.0~2.2등신, 전신 높이 ≈81~100 설계 단위).
+     머리를 키우고 몸통·허벅지·종아리를 줄였으며, 무기·망토·포즈 좌표는 TK(몸통 비율 계수)로 함께 스케일된다.
    - 모든 포즈는 '+x(오른쪽)를 바라보는' 로컬 좌표로 계산하고, root 변환에서
      dir(-1)로 좌우를 뒤집는다(아군은 +x, 적은 -x를 바라봄).
    ═══════════════════════════════════════════════════════════════ */
@@ -151,14 +153,16 @@ const RIG = (function () {
   }
 
   /* ═════════════ 스펙(외형 데이터) ═════════════ */
+  /* ── R6-SD(아담한 SD 치비 비율): 모든 빌드를 약 2.0~2.2등신(headR*2 = 1등신)으로 축소 ──
+     몸통·허벅지·종아리를 줄이고 머리를 키워 전신 높이(≈87~94 설계 단위)는 콤팩트하게 유지한다. */
   const BUILDS = {
-    hero:  { headR: 15.6, torsoLen: 33, torsoW: 10.4, leg1: 15, leg2: 14, arm1: 14, arm2: 13, hand: 3.1, footDrop: 3.6 },
-    tall:  { headR: 15.2, torsoLen: 35, torsoW: 10.2, leg1: 16.4, leg2: 15, arm1: 15, arm2: 13.6, hand: 3.1, footDrop: 3.6 },
-    slim:  { headR: 15.4, torsoLen: 32, torsoW: 9.2, leg1: 15, leg2: 14, arm1: 13.4, arm2: 12.6, hand: 2.9, footDrop: 3.6 },
-    bulky: { headR: 15.2, torsoLen: 33, torsoW: 12.3, leg1: 14.5, leg2: 13.5, arm1: 14.6, arm2: 13.2, hand: 3.5, footDrop: 3.8 },
-    chibi: { headR: 18.6, torsoLen: 26, torsoW: 9.4, leg1: 11.5, leg2: 10.6, arm1: 11.6, arm2: 10.6, hand: 3.0, footDrop: 3.2 },
-    golem: { headR: 13.4, torsoLen: 34, torsoW: 15.4, leg1: 14, leg2: 13, arm1: 16, arm2: 15, hand: 5.6, footDrop: 4.6 },
-    robot: { headR: 14.2, torsoLen: 32, torsoW: 12.0, leg1: 14.5, leg2: 13.5, arm1: 14.4, arm2: 13.4, hand: 4.2, footDrop: 4.0 }
+    hero:  { headR: 21.6, torsoLen: 24, torsoW: 12.0, leg1: 12.2, leg2: 11.4, arm1: 11.2, arm2: 10.2, hand: 3.3, footDrop: 3.5 },
+    tall:  { headR: 21.4, torsoLen: 25, torsoW: 11.8, leg1: 12.5, leg2: 11.5, arm1: 11.6, arm2: 10.6, hand: 3.3, footDrop: 3.5 },
+    slim:  { headR: 21.4, torsoLen: 23.5, torsoW: 10.6, leg1: 12, leg2: 11.2, arm1: 11, arm2: 10, hand: 3.1, footDrop: 3.5 },
+    bulky: { headR: 21.0, torsoLen: 24, torsoW: 14.2, leg1: 11.8, leg2: 11.0, arm1: 11.8, arm2: 10.6, hand: 3.7, footDrop: 3.8 },
+    chibi: { headR: 21.4, torsoLen: 22, torsoW: 11.0, leg1: 10.8, leg2: 10.0, arm1: 9.8, arm2: 9.0, hand: 3.0, footDrop: 3.2 },
+    golem: { headR: 18.6, torsoLen: 20.5, torsoW: 17.0, leg1: 11, leg2: 10, arm1: 13, arm2: 12, hand: 5.2, footDrop: 4.2 },
+    robot: { headR: 20.0, torsoLen: 22.5, torsoW: 13.0, leg1: 11.6, leg2: 10.8, arm1: 11.4, arm2: 10.4, hand: 4.2, footDrop: 4.0 }
   };
   const WLEN = { sword: 26, great: 37, dagger: 15.5, axe: 25, hammer: 27, spear: 40, staff: 32, bow: 0, gun: 0 };
   const SPEC_CACHE = {};
@@ -275,10 +279,10 @@ const RIG = (function () {
         w = acting ? kf(p, kw) : 0; s = acting ? kf(p, ks) : 0;
       }
       const tab = {
-        sword:  { idle: [14, -45], wind: [-8, -73], strike: [15, -47.5], ai: 2.15, aw: 3.95, as: 0.92, cw: [-8, -79], cs: [16, -46], caw: 4.00, cas: 0.78 },
-        axe:    { idle: [13.5, -45], wind: [-8, -74], strike: [15, -47], ai: 2.15, aw: 3.95, as: 0.85, cw: [-8, -80], cs: [16, -45], caw: 4.00, cas: 0.74 },
-        dagger: { idle: [13, -45], wind: [-4, -67], strike: [14.5, -47], ai: 1.62, aw: 3.50, as: 0.85, cw: [-5, -72], cs: [15.5, -45], caw: 3.60, cas: 0.78 },
-        dual:   { idle: [12.5, -45], wind: [-4, -67], strike: [14, -47], ai: 1.62, aw: 3.50, as: 0.85, cw: [-5, -72], cs: [15, -45], caw: 3.60, cas: 0.78 }
+        sword:  { idle: [14, -45], wind: [-25, -64], strike: [15, -47.5], ai: 2.15, aw: 3.95, as: 0.92, cw: [-25, -66], cs: [16, -46], caw: 4.00, cas: 0.78 },
+        axe:    { idle: [13.5, -45], wind: [-25, -64], strike: [15, -47], ai: 2.15, aw: 3.95, as: 0.85, cw: [-25, -66], cs: [16, -45], caw: 4.00, cas: 0.74 },
+        dagger: { idle: [13, -45], wind: [-25, -63], strike: [14.5, -47], ai: 1.62, aw: 3.50, as: 0.85, cw: [-25, -65], cs: [15.5, -45], caw: 3.60, cas: 0.78 },
+        dual:   { idle: [12.5, -45], wind: [-25, -63], strike: [14, -47], ai: 1.62, aw: 3.50, as: 0.85, cw: [-25, -65], cs: [15, -45], caw: 3.60, cas: 0.78 }
       }[st];
       const wi = isCast ? tab.cw : tab.wind;
       const si = isCast ? tab.cs : tab.strike;
@@ -298,7 +302,7 @@ const RIG = (function () {
         const pB = clamp(p - 0.055, 0, 1);
         const wB = acting ? kf(pB, isCast ? keyW : [[0, 0], [0.16, 1], [0.27, 0], [1, 0]]) : 0;
         const sB = acting ? kf(pB, isCast ? keyS : [[0.16, 0], [0.33, 1], [0.52, 0.70], [0.85, 0.04], [1, 0]]) : 0;
-        const hB = [4.5 + (-10 - 4.5) * wB + (10.5 - 4.5) * sB, -43 + (-67 + 43) * wB + (-48 + 43) * sB];
+        const hB = [4.5 + (-25 - 4.5) * wB + (10.5 - 4.5) * sB, -43 + (-63 + 43) * wB + (-48 + 43) * sB];
         tB = P(hB[0], hB[1]);
         ex.wangB = 1.75 + (3.45 - 1.75) * wB + (0.78 - 1.75) * sB;
         ex.strikeB = sB;
@@ -312,10 +316,10 @@ const RIG = (function () {
         tB = P(-4.5 - 2.5 * w + 4.0 * s, -46 + 3 * s);
       }
     } else if (st === 'great') {
-      const h = bl([13, -44], isCast ? [-8, -78] : [-8, -75], isCast ? [16, -44.5] : [15.5, -45.5]);
+      const h = bl([13, -44], isCast ? [-29, -68] : [-28, -66], isCast ? [16, -44.5] : [15.5, -45.5]);
       tA = P(h[0], h[1]);
       wang = 2.20 + ((4.02) - 2.20) * w + ((isCast ? 0.74 : 0.82) - 2.20) * s;
-      leanAdd = -0.24 * w + (isCast ? 0.36 : 0.32) * s;
+      leanAdd = -0.14 * w + (isCast ? 0.36 : 0.32) * s;
       lungeAdd = -3.0 * w + (isCast ? 8.5 : 6.6) * s;
       crouch = 0.20 * s;
       extraLegF = 0.30 * w + 0.34 * s;
@@ -332,10 +336,10 @@ const RIG = (function () {
       const kw = isCast ? keyW : [[0, 0], [0.26, 1], [0.38, 0], [1, 0]];
       const ks = isCast ? keyS : [[0.26, 0], [0.45, 1], [0.64, 0.85], [0.90, 0.05], [1, 0]];
       w = acting ? kf(p, kw) : 0; s = acting ? kf(p, ks) : 0;
-      const h = bl([13, -45], isCast ? [-8, -81] : [-8, -77], isCast ? [14.5, -43] : [14, -44]);
+      const h = bl([13, -45], isCast ? [-28, -70] : [-28, -68], isCast ? [14.5, -43] : [14, -44]);
       tA = P(h[0], h[1]);
       wang = 2.25 + (4.00 - 2.25) * w + ((isCast ? 0.82 : 0.94) - 2.25) * s;
-      leanAdd = -0.26 * w + (isCast ? 0.38 : 0.34) * s;
+      leanAdd = -0.16 * w + (isCast ? 0.38 : 0.34) * s;
       lungeAdd = -2.5 * w + (isCast ? 8 : 6.2) * s;
       crouch = 0.20 * s;
       extraLegF = 0.28 * w + 0.32 * s;
@@ -357,9 +361,9 @@ const RIG = (function () {
       ex.twoHand = true;
       ex.thrust = s;
     } else if (st === 'golem') {
-      const h = bl([11, -43], isCast ? [-3, -82] : [-2, -79], isCast ? [14, -39] : [13.5, -40]);
+      const h = bl([11, -43], isCast ? [-33, -76] : [-32, -74], isCast ? [14, -39] : [13.5, -40]);
       tA = P(h[0], h[1]);
-      const hb = bl([-5, -43], [-6, -82], [6, -38]);
+      const hb = bl([-5, -43], [-31, -78], [6, -38]);
       tB = P(hb[0], hb[1]);
       ex.fist = 1;
       leanAdd = -0.22 * w + 0.30 * s;
@@ -381,9 +385,9 @@ const RIG = (function () {
         draw = kf(p, [[0, 0], [0.44, 1], [0.63, 1], [0.68, 0], [1, 0]]);
         snap = kf(p, [[0, 0], [0.62, 0], [0.68, 1], [0.90, 0.18], [1, 0]]);
       }
-      const idleA = P(13.5, -51), aimA = P(isCast ? 19 : 18, -55.5);
+      const idleA = P(13.5, -51), aimA = P(isCast ? 23 : 22, -52);
       tA = { x: idleA.x + (aimA.x - idleA.x) * raise, y: idleA.y + (aimA.y - idleA.y) * raise };
-      const idleB = P(9, -48), nock = P(13, -55.5), anchor = P(3.5, -57.5);
+      const idleB = P(9, -48), nock = P(13, -54), anchor = P(1.0, -56);
       const dbx = nock.x + (anchor.x - nock.x) * draw - 1.6 * snap * TK;
       const dby = nock.y + (anchor.y - nock.y) * draw - 2.2 * snap * TK;
       tB = { x: idleB.x + (dbx - idleB.x) * raise, y: idleB.y + (dby - idleB.y) * raise };
@@ -417,9 +421,9 @@ const RIG = (function () {
       extraLegB = -(0.16 * raise);
       headAdd = -0.03 * rec;
     } else if (st === 'staff') {
-      const h = bl([14, -49], isCast ? [-0.5, -81] : [0, -77], isCast ? [15.5, -52] : [15, -51]);
+      const h = bl([14, -49], isCast ? [-30, -70] : [-30, -68], isCast ? [15.5, -52] : [15, -51]);
       tA = P(h[0], h[1]);
-      wang = 2.75 + ((isCast ? 3.50 : 3.44) - 2.75) * w + ((isCast ? 1.95 : 2.02) - 2.75) * s;
+      wang = 2.75 + ((isCast ? 3.78 : 3.70) - 2.75) * w + ((isCast ? 1.95 : 2.02) - 2.75) * s;
       leanAdd = -0.16 * w + 0.22 * s;
       lungeAdd = -2 * w + (isCast ? 6 : 4.5) * s;
       crouch = 0.12 * s;
@@ -427,13 +431,13 @@ const RIG = (function () {
       extraLegB = -(0.16 * w + 0.26 * s);
       headAdd = -0.04 * w + 0.06 * s;
       glow = Math.min(1.4, w * 0.5 + s * 1.1);
-      const bx = -4 + (isCast ? 3.5 * w + 9 * s : 3.5 * s);
-      const by = -46 + (isCast ? -22 * w - 10 * s : -6 * s);
+      const bx = -4 + (isCast ? -20 * w + 9 * s : 3.5 * s);
+      const by = -46 + (isCast ? -3 * w - 4 * s : -6 * s);
       tB = P(bx, by);
     } else if (st === 'orb') {
-      const h = bl([12, -50], isCast ? [-0.5, -66] : [-1.5, -55], isCast ? [15.5, -58] : [16, -56]);
+      const h = bl([12, -50], isCast ? [-24, -60] : [-1.5, -55], isCast ? [15.5, -58] : [16, -56]);
       tA = P(h[0], h[1]);
-      const oh = bl([16, -56], isCast ? [-1, -77] : [0, -64], isCast ? [26, -62] : [27, -58]);
+      const oh = bl([16, -56], isCast ? [-2, -132] : [0, -64], isCast ? [26, -62] : [27, -58]);
       const bobY = (acting ? 0 : 1.8 * Math.sin(t * 3.1 + seed)) + (stun ? 6 : 0);
       ex.orb = { x: oh[0] * TK, y: (oh[1] + bobY) * TK };
       ex.orbSize = 4.9 + 0.5 * Math.sin(t * 4 + seed) + glow * 1.2 + 2.2 * s;
@@ -443,27 +447,27 @@ const RIG = (function () {
       extraLegF = 0.18 * w + 0.24 * s;
       extraLegB = -(0.14 * w + 0.28 * s);
       glow = Math.min(1.4, w * 0.5 + s * 1.0);
-      const bx = -4 + (isCast ? 2 * w + 7 * s : 2.5 * s);
-      const by = -46 + (isCast ? -20 * w - 8 * s : -4 * s);
+      const bx = -4 + (isCast ? -20 * w + 7 * s : 2.5 * s);
+      const by = -46 + (isCast ? -3 * w - 4 * s : -4 * s);
       tB = P(bx, by);
     } else if (st === 'lute') {
       let strumY, strumX;
       if (isCast) {
-        strumY = -52 + 8.6 * Math.sin(p * TAU * 2.6 - 0.5);
-        strumX = 14.4 + 1.5 * Math.cos(p * TAU * 2.6 - 0.5);
+        strumY = -45 + 8.6 * Math.sin(p * TAU * 2.6 - 0.5);
+        strumX = 22 + 1.5 * Math.cos(p * TAU * 2.6 - 0.5);
         leanAdd = 0.05 * Math.sin(p * TAU * 2.6);
       } else if (isAtk) {
-        strumY = -52 + 7.4 * Math.sin(p * TAU * 1.5 - 0.7);
-        strumX = 14.4 + 1.3 * Math.cos(p * TAU * 1.5 - 0.7);
+        strumY = -45 + 7.4 * Math.sin(p * TAU * 1.5 - 0.7);
+        strumX = 22 + 1.3 * Math.cos(p * TAU * 1.5 - 0.7);
         leanAdd = 0.045 * Math.sin(p * TAU * 1.5);
       } else {
-        strumY = -52 + 1.5 * Math.sin(t * 2.2 + seed);
-        strumX = 14.2 + 0.4 * Math.sin(t * 4.4 + seed);
+        strumY = -45 + 1.5 * Math.sin(t * 2.2 + seed);
+        strumX = 21.6 + 0.4 * Math.sin(t * 4.4 + seed);
         leanAdd = 0.02 * Math.sin(t * 2.2 + seed);
       }
       tA = P(strumX, strumY);
-      tB = P(10.5, -47.5 - (acting ? 1.2 * s : 0) + 0.6 * Math.sin(t * 2.6 + seed));
-      ex.luteTilt = -0.48 - 0.10 * s + 0.03 * Math.sin(t * 2.6 + seed);
+      tB = P(14.5, -40.5 - (acting ? 1.2 * s : 0) + 0.6 * Math.sin(t * 2.6 + seed));
+      ex.luteTilt = 0.32 - 0.10 * s + 0.03 * Math.sin(t * 2.6 + seed);
       ex.strum = acting ? 1 : 0.25;
       glow = isCast ? 0.6 : 0;
     }
@@ -557,7 +561,7 @@ const RIG = (function () {
     /* 망토 물리 흔들림 체인 */
     const cape = [];
     if (sp.cape) {
-      const len = (sp.capeLen || 0.55) * 46;
+      const len = (sp.capeLen || 0.55) * 46 * TK;
       const n = 4, seg = len / n;
       const sweep = 0.42 + 0.12 * breath + (walking ? 0.55 + 0.10 * Math.sin(wp * 2) : 0) + 0.50 * w - 0.18 * s + 0.35 * hurt;
       const amp = 0.08 + (walking ? 0.12 : 0) + 0.05 * s;
@@ -829,7 +833,7 @@ const RIG = (function () {
     const pts = pose.cape;
     const cap = sp.cape;
     const n = pts.length - 1;
-    const len = (sp.capeLen || 0.55) * 46;
+    const len = (sp.capeLen || 0.55) * 46 * pose.TK;
     const topW = 3.0, botW = 5.5 + len * 0.16;
     const outer = [], inner = [];
     for (let i = 0; i <= n; i++) {
@@ -904,8 +908,8 @@ const RIG = (function () {
       return;
     }
     if (hs === 'long' || hs === 'flow') {
-      const L = hs === 'flow' ? 40 : 34;
-      const w = hs === 'flow' ? 10 : 8.5;
+      const L = hs === 'flow' ? r * 2.0 : r * 1.72;
+      const w = hs === 'flow' ? r * 0.64 : r * 0.55;
       g.beginPath();
       g.moveTo(hx - r * 0.15, hy - r * 0.55);
       g.quadraticCurveTo(hx - r * 0.95, hy + r * 0.2, hx - r * 0.78 - sway * 0.3, hy + L * 0.5);
@@ -1119,22 +1123,23 @@ const RIG = (function () {
     if (a.pumpkin) {
       g.save(); g.translate(pose.headC.x, pose.headC.y); g.rotate(pose.headRot);
       const pk = fc(a.pumpkin);
-      rEllGrad(g, 0, 1, r * 1.12, r * 1.0, 0, lt(pk, 0.25), dk(pk, 0.28), 2.8);
+      const q = r / 15.6;
+      rEllGrad(g, 0, 1 * q, r * 1.12, r * 1.0, 0, lt(pk, 0.25), dk(pk, 0.28), 2.8);
       g.save(); g.strokeStyle = rgba(dk(pk, 0.35), 0.85); g.lineWidth = 1.6;
-      for (let i = -1; i <= 1; i++) { g.beginPath(); g.ellipse(0, 1, r * (0.5 + Math.abs(i) * 0.32), r * 0.95, 0, -Math.PI / 2 * 0.85, Math.PI / 2 * 0.85); g.stroke(); }
+      for (let i = -1; i <= 1; i++) { g.beginPath(); g.ellipse(0, 1 * q, r * (0.5 + Math.abs(i) * 0.32), r * 0.95, 0, -Math.PI / 2 * 0.85, Math.PI / 2 * 0.85); g.stroke(); }
       g.restore();
       // 줄기
-      rCap(g, -1, -r * 0.92, -4, -r * 1.32, 2.6, 1.8, fc('#5a8a3a'), 2.0);
+      rCap(g, -1 * q, -r * 0.92, -4 * q, -r * 1.32, 2.6 * q, 1.8 * q, fc('#5a8a3a'), 2.0);
       // 잭오랜턴 얼굴(발광)
-      const ey = -2, ex1 = 5.5, ex2 = 12.5;
+      const ey = -2 * q, ex1 = 5.5 * q, ex2 = 12.5 * q;
       g.save(); g.globalCompositeOperation = 'lighter';
-      rGlow(g, 9, -1, 13, '#ffb23a', 0.35);
+      rGlow(g, 9 * q, -1 * q, 13 * q, '#ffb23a', 0.35);
       g.restore();
-      rPoly(g, [[ex1 - 2.6, ey - 1], [ex1 + 2.2, ey - 1.4], [ex1 - 0.2, ey - 5.4]], fc('#ffe27a'), 1.4);
-      rPoly(g, [[ex2 - 2.2, ey - 1.6], [ex2 + 1.8, ey - 1.4], [ex2 - 0.2, ey - 5.2]], fc('#ffe27a'), 1.4);
+      rPoly(g, [[ex1 - 2.6 * q, ey - 1 * q], [ex1 + 2.2 * q, ey - 1.4 * q], [ex1 - 0.2 * q, ey - 5.4 * q]], fc('#ffe27a'), 1.4);
+      rPoly(g, [[ex2 - 2.2 * q, ey - 1.6 * q], [ex2 + 1.8 * q, ey - 1.4 * q], [ex2 - 0.2 * q, ey - 5.2 * q]], fc('#ffe27a'), 1.4);
       g.fillStyle = fc('#ffe27a');
-      g.beginPath(); g.moveTo(2, 6); g.lineTo(5, 4); g.lineTo(8, 6); g.lineTo(11, 4); g.lineTo(14, 6);
-      g.quadraticCurveTo(12, 11, 8, 11); g.quadraticCurveTo(4, 11, 2, 6); g.closePath(); g.fill(); strokeOL(g, 1.6);
+      g.beginPath(); g.moveTo(2 * q, 6 * q); g.lineTo(5 * q, 4 * q); g.lineTo(8 * q, 6 * q); g.lineTo(11 * q, 4 * q); g.lineTo(14 * q, 6 * q);
+      g.quadraticCurveTo(12 * q, 11 * q, 8 * q, 11 * q); g.quadraticCurveTo(4 * q, 11 * q, 2 * q, 6 * q); g.closePath(); g.fill(); strokeOL(g, 1.6);
       g.restore();
       return;
     }
@@ -1163,10 +1168,11 @@ const RIG = (function () {
       g.save(); g.translate(pose.headC.x, pose.headC.y); g.rotate(pose.headRot);
       const mt = fc(a.robotHead || '#9a9a8a');
       // 안테나
-      rLine(g, 2, -r * 0.85, 5, -r * 1.6, OL, 4.2);
-      rLine(g, 2, -r * 0.85, 5, -r * 1.6, fc(a.c3), 2.2);
-      rCirc(g, 5, -r * 1.66, 3.0, fc(a.glow || '#8ff7ff'), 1.8);
-      rGlow(g, 5, -r * 1.66, 8, a.glow || '#8ff7ff', 0.45);
+      const q = r / 14.2;
+      rLine(g, 2 * q, -r * 0.85, 5 * q, -r * 1.6, OL, 4.2);
+      rLine(g, 2 * q, -r * 0.85, 5 * q, -r * 1.6, fc(a.c3), 2.2);
+      rCirc(g, 5 * q, -r * 1.66, 3.0 * q, fc(a.glow || '#8ff7ff'), 1.8);
+      rGlow(g, 5 * q, -r * 1.66, 8 * q, a.glow || '#8ff7ff', 0.45);
       // 머리 박스
       rEllGrad(g, 0, 0, r * 1.02, r * 0.9, 0, lt(mt, 0.24), dk(mt, 0.26), 2.8);
       rCap(g, -r * 0.65, -r * 0.02, r * 0.86, -r * 0.02, r * 0.5, r * 0.56, fc(dk(mt, 0.18)), 2.0);   // 안면 패널
@@ -1827,7 +1833,7 @@ const RIG = (function () {
     const a = sp.art, hx = pose.armB.hand.x, hy = pose.armB.hand.y;
     const tilt = pose.ex.luteTilt || -0.48;
     const bodyC = fc(a.lute || '#b06a3a'), bodyL = fc(lt(a.lute || '#b06a3a', 0.30)), trim = fc(sp.c3);
-    const S = pose.TK * 1.12;
+    const S = pose.TK * 1.45;
     g.save(); g.translate(hx - 1.5, hy - 1); g.rotate(tilt);
     // 목(넥) + 헤드
     rCap(g, 3 * S, -3 * S, 16 * S, -23 * S, 2.2 * S, 1.8 * S, fc(dk(bodyC, 0.25)), 2.4);
@@ -1902,7 +1908,7 @@ const RIG = (function () {
   }
 
   /* ═════════════ 적·보스 리깅 ═════════════ */
-  const ENEMY_DH = { goblin: 100, goldGoblin: 100, skeleton: 100, skelCap: 108, lavaLord: 126, imp: 92, bat: 70, wolf: 74, slime: 46, kingSlime: 84, stoneGolemF: 100 };
+  const ENEMY_DH = { goblin: 100, goldGoblin: 100, skeleton: 100, skelCap: 108, lavaLord: 126, imp: 100, bat: 70, wolf: 74, slime: 46, kingSlime: 84, stoneGolemF: 100 };
   function enemyHeight(key, u) {
     if (u && u.goldGoblin) return 44;
     if (u && u.isBoss) {
@@ -1936,18 +1942,19 @@ const RIG = (function () {
       id[1] + (wv[1] - id[1]) * w + (stv[1] - id[1]) * s
     ];
     const idleT = cfg.idle, windT = isCast ? (cfg.cwind || cfg.wind) : cfg.wind, strikeT = isCast ? (cfg.cstrike || cfg.strike) : cfg.strike;
+    const TK = cfg.TK || 1;
     const h = bl(idleT, windT, strikeT);
-    const tA = { x: h[0], y: h[1] };
+    const tA = { x: h[0] * TK, y: h[1] * TK };
     const ang = cfg.ai + ((isCast ? (cfg.caw || cfg.aw) : cfg.aw) - cfg.ai) * w + ((isCast ? (cfg.cas || cfg.as) : cfg.as) - cfg.ai) * s;
     const offT = bl(cfg.offIdle || [-5, -40], cfg.offWind || [-9, -58], cfg.offStrike || [3, -42]);
-    const tB = { x: offT[0], y: offT[1] };
+    const tB = { x: offT[0] * TK, y: offT[1] * TK };
     if (walking) {
-      tB.x += Math.sin(wp + Math.PI) * (cfg.offSwing == null ? 5 : cfg.offSwing);
-      tB.y -= Math.abs(Math.sin(wp)) * 2;
+      tB.x += Math.sin(wp + Math.PI) * (cfg.offSwing == null ? 5 : cfg.offSwing) * TK;
+      tB.y -= Math.abs(Math.sin(wp)) * 2 * TK;
     }
     if (cfg.twoHand) {
       const dv = dirv(ang);
-      tB.x = tA.x - dv[0] * cfg.gripOff; tB.y = tA.y - dv[1] * cfg.gripOff;
+      tB.x = tA.x - dv[0] * cfg.gripOff * TK; tB.y = tA.y - dv[1] * cfg.gripOff * TK;
     }
     let lean = cfg.lean + 0.03 * breath + cfg.leanW * (-w) + cfg.leanS * s - 0.20 * hurt;
     if (walking) lean = cfg.walkLean + 0.03 * Math.sin(wp * 2) + 0.015 * breath;
@@ -2009,7 +2016,7 @@ const RIG = (function () {
         cape.push({ x: cx, y: cy });
       }
     }
-    return { cfg, B, t, seed, p, w, s, acting, isCast, isAtk, walking, stun, hurt, wp, lean, headTilt: hAng, headRot, lunge, pelvis, neck, shC, shF, shB, headC, headR, armA, armB, legF: legFp, legB: legBp, legFa: legF, legBa: legB, tip, wang: ang, cape, ex: {} };
+    return { cfg, B, t, seed, p, w, s, acting, isCast, isAtk, walking, stun, hurt, wp, lean, headTilt: hAng, headRot, lunge, pelvis, neck, shC, shF, shB, headC, headR, armA, armB, legF: legFp, legB: legBp, legFa: legF, legBa: legB, tip, wang: ang, cape, TK, ex: {} };
   }
 
   /* ── 2족 적 검기 궤적 (무기 끝 샘플링) ── */
@@ -2042,13 +2049,13 @@ const RIG = (function () {
     g.restore();
   }
 
-  /* ── 고블린 ── */
-  const GOBLIN_B = { leg1: 12.5, leg2: 11.5, footDrop: 3.4, torsoLen: 26, torsoW: 10.5, arm1: 15, arm2: 14, hand: 3.4, headR: 17.5 };
+  /* ── 고블린 (아담한 SD 치비 비율: 약 2.1등신) ── */
+  const GOBLIN_B = { leg1: 11.8, leg2: 10.8, footDrop: 3.4, torsoLen: 22.0, torsoW: 12.0, arm1: 12.5, arm2: 11.5, hand: 3.6, headR: 21.0 };
   function goblinCfg(gold) {
     return {
-      B: GOBLIN_B, wlen: 22,
-      idle: [14, -37], wind: [-1, -70], strike: [16, -35],
-      cwind: [-2, -76], cstrike: [17, -33],
+      B: GOBLIN_B, wlen: 22, TK: (GOBLIN_B.leg1 + GOBLIN_B.leg2 + GOBLIN_B.footDrop + GOBLIN_B.torsoLen) / 53.4,
+      idle: [14, -37], wind: [-22, -56], strike: [16, -35],
+      cwind: [-24, -57], cstrike: [17, -33],
       ai: 2.15, aw: 3.55, as: 0.85, caw: 3.60, cas: 0.78,
       offIdle: [-5, -36], offWind: [-10, -56], offStrike: [3, -38], offSwing: 5,
       lean: 0.30, walkLean: 0.34, leanW: 0.14, leanS: 0.22, headTilt: 0.05, headW: -0.06, headS: 0.08,
@@ -2148,14 +2155,15 @@ const RIG = (function () {
     }
   }
 
-  /* ── 해골 병사 / 해골 대장 ── */
-  const SKEL_B = { leg1: 13.5, leg2: 12.5, footDrop: 3.0, torsoLen: 27, torsoW: 8.2, arm1: 14, arm2: 13, hand: 2.7, headR: 15 };
-  const SKEL_CAP_B = { leg1: 15.5, leg2: 14.5, footDrop: 3.6, torsoLen: 31, torsoW: 11.5, arm1: 17, arm2: 15.5, hand: 3.4, headR: 15.5 };
+  /* ── 해골 병사 / 해골 대장 (아담한 SD 치비 비율: 약 2.1등신) ── */
+  const SKEL_B = { leg1: 11.5, leg2: 10.5, footDrop: 3.0, torsoLen: 21, torsoW: 9.6, arm1: 11.5, arm2: 10.5, hand: 2.9, headR: 20.0 };
+  const SKEL_CAP_B = { leg1: 12.5, leg2: 11.5, footDrop: 3.5, torsoLen: 22.5, torsoW: 13.0, arm1: 12.5, arm2: 11.5, hand: 3.5, headR: 21.0 };
   function skelCfg(cap) {
+    const BB = cap ? SKEL_CAP_B : SKEL_B;
     return {
-      B: cap ? SKEL_CAP_B : SKEL_B, wlen: cap ? 40 : 25,
-      idle: cap ? [15, -50] : [14, -46], wind: cap ? [-2, -88] : [0, -74], strike: cap ? [17, -45] : [15, -46],
-      cwind: cap ? [-3, -94] : [-2, -78], cstrike: cap ? [18, -43] : [16, -44],
+      B: BB, wlen: cap ? 40 : 25, TK: (BB.leg1 + BB.leg2 + BB.footDrop + BB.torsoLen) / (cap ? 64.6 : 56),
+      idle: cap ? [15, -50] : [14, -46], wind: cap ? [-28, -62] : [-22, -60], strike: cap ? [17, -45] : [15, -46],
+      cwind: cap ? [-29, -64] : [-23, -62], cstrike: cap ? [18, -43] : [16, -44],
       ai: cap ? 2.25 : 2.10, aw: cap ? 3.72 : 3.60, as: cap ? 0.82 : 0.90, caw: cap ? 3.80 : 3.68, cas: cap ? 0.76 : 0.84,
       offIdle: cap ? [12, -46] : [-4, -42], offWind: cap ? [-2, -84] : [-8, -58], offStrike: cap ? [16, -42] : [2, -44], offSwing: cap ? 0 : 4,
       twoHand: !!cap, gripOff: cap ? 8 : 0,
@@ -2262,18 +2270,21 @@ const RIG = (function () {
   }
 
   /* ── 용암 군주(보스) ── */
-  const LAVA_CFG = (() => ({
-    B: { leg1: 18, leg2: 17, footDrop: 5, torsoLen: 42, torsoW: 16.5, arm1: 20, arm2: 18, hand: 5.2, headR: 15 },
-    wlen: 52,
-    idle: [22, -66], wind: [-4, -116], strike: [26, -62],
-    cwind: [-5, -122], cstrike: [28, -58],
+  const LAVA_CFG = (() => {
+    const BB = { leg1: 13.5, leg2: 12.5, footDrop: 4.6, torsoLen: 25, torsoW: 19.0, arm1: 14.5, arm2: 13.5, hand: 5.4, headR: 23.0 };
+    return {
+    B: BB,
+    wlen: 52, TK: (BB.leg1 + BB.leg2 + BB.footDrop + BB.torsoLen) / 82,
+    idle: [22, -66], wind: [-33, -82], strike: [26, -62],
+    cwind: [-34, -84], cstrike: [28, -58],
     ai: 2.15, aw: 3.75, as: 0.80, caw: 3.82, cas: 0.74,
     twoHand: true, gripOff: 12,
     lean: 0.16, walkLean: 0.20, leanW: 0.22, leanS: 0.30, headTilt: 0.02, headW: -0.06, headS: 0.10,
     walkAmp: 0.45, kneeAmp: 0.80, stanceF: 0.12, stanceB: 0.18,
     legFW: 0.24, legFS: 0.28, legBW: 0.20, legBS: 0.36, crouchW: 0.10, crouchS: 0.20,
     lungeW: 4, lungeS: 10, cape: true, capeLen: 58, capeSweep: 0.2
-  }))();
+    };
+  })();
   function drawEnemyCape(g, pose, colTop, colBot, lw, trim) {
     const pts = pose.cape;
     if (!pts || pts.length < 2) return;
@@ -2351,11 +2362,11 @@ const RIG = (function () {
     // ── 머리 ──
     g.save(); g.translate(pose.headC.x, pose.headC.y); g.rotate(pose.headRot);
     const r = pose.headR;
-    // 거대한 뿔 2쌍(굵고 휘어진 황소뿔 형태)
-    rPoly(g, [[-r * 0.58, -r * 0.72], [-r * 1.62, -r * 1.16], [-r * 2.02, -r * 2.12], [-r * 1.54, -r * 2.26], [-r * 1.1, -r * 1.66], [-r * 0.08, -r * 1.0]], fc(P.hornD), 2.6);
-    rPoly(g, [[r * 0.16, -r * 1.0], [r * 0.92, -r * 1.84], [r * 1.94, -r * 2.06], [r * 1.66, -r * 1.4], [r * 1.1, -r * 1.12], [r * 0.66, -r * 0.8]], fc(P.horn), 2.6);
-    rLine(g, r * 0.5, -r * 1.18, r * 1.14, -r * 1.78, rgba(P.lava, 0.8), 1.7);
-    rLine(g, -r * 0.82, -r * 1.18, -r * 1.48, -r * 1.82, rgba(P.lava, 0.65), 1.6);
+    // 둥근 황소뿔 2쌍(SD 큰 머리에 맞게 콤팩트하게)
+    rPoly(g, [[-r * 0.58, -r * 0.72], [-r * 1.34, -r * 1.02], [-r * 1.52, -r * 1.62], [-r * 1.18, -r * 1.72], [-r * 0.92, -r * 1.34], [-r * 0.08, -r * 1.0]], fc(P.hornD), 2.6);
+    rPoly(g, [[r * 0.16, -r * 1.0], [r * 0.76, -r * 1.44], [r * 1.56, -r * 1.56], [r * 1.38, -r * 1.14], [r * 0.98, -r * 0.98], [r * 0.66, -r * 0.8]], fc(P.horn), 2.6);
+    rLine(g, r * 0.5, -r * 1.12, r * 0.98, -r * 1.42, rgba(P.lava, 0.8), 1.7);
+    rLine(g, -r * 0.74, -r * 1.02, -r * 1.18, -r * 1.36, rgba(P.lava, 0.65), 1.6);
     // 작은 뿔
     rPoly(g, [[-r * 0.9, -r * 0.2], [-r * 1.5, -r * 0.5], [-r * 1.1, r * 0.18]], fc(P.hornD), 2.2);
     // 머리(흑요석 얼굴)
@@ -2480,39 +2491,39 @@ const RIG = (function () {
     const p = isCast ? castRaw : isAtk ? atkRaw : 0;
     const w = acting ? kf(p, [[0, 0], [0.26, 1], [0.38, 0], [1, 0]]) : 0;
     const s = acting ? kf(p, [[0.26, 0], [0.44, 1], [0.62, 0.75], [0.9, 0.05], [1, 0]]) : 0;
-    const hover = -7 + Math.sin(t * 4.2 + seed) * 2.2 - 2.0 * s;
+    const hover = -5 + Math.sin(t * 4.2 + seed) * 2.2 - 2.0 * s;
     g.save(); g.translate(0, hover);
     const flap = Math.sin(t * (acting ? 20 : 15) + seed) * (0.30 + 0.08 * s);
     const P = { body: '#c84a4a', bodyD: '#7a2a3a', belly: '#e8865a', horn: '#f0d8a0', wing: '#5a2a4a', wingBone: '#2a1a24', eye: '#ffe14a', fire: '#ff9a3a', fireHot: '#ffe27a', claw: '#2a1a22' };
     // 뒤쪽 날개
-    drawImpWing(g, -3, -48, 1.0 + flap, P, true);
+    drawImpWing(g, -5, -44, 1.0 + flap, P, true);
     // 다리(매달린 짧은 다리)
     for (let i = 0; i < 2; i++) {
       const sw = Math.sin(t * 4.4 + seed + i * Math.PI) * 0.22 + (acting ? -0.3 * s : 0);
-      const hx = -3 + i * 6, hy = -31;
-      const kx = hx + Math.sin(sw) * 6, ky = hy + Math.cos(sw) * 6.5;
-      const ax = kx + Math.sin(sw - 0.5) * 6, ay = ky + Math.cos(sw - 0.5) * 6;
-      rLimb(g, hx, hy, kx, ky, 2.8, 2.4, fc(i ? P.bodyD : P.body), 2.3, i === 1);
-      rLimb(g, kx, ky, ax, ay, 2.4, 2.0, fc(i ? dk(P.bodyD, 0.1) : dk(P.body, 0.1)), 2.2, i === 1);
-      rPoly(g, [[ax - 1.6, ay + 1], [ax - 4.4, ay + 4.2], [ax + 0.6, ay + 3.2]], fc(P.claw), 1.6);
-      rPoly(g, [[ax + 0.4, ay + 1.4], [ax + 3.4, ay + 4.4], [ax + 2.6, ay + 1.2]], fc(P.claw), 1.6);
+      const hx = -3.5 + i * 6.4, hy = -27.5;
+      const kx = hx + Math.sin(sw) * 5.2, ky = hy + Math.cos(sw) * 5.5;
+      const ax = kx + Math.sin(sw - 0.5) * 5.0, ay = ky + Math.cos(sw - 0.5) * 5.0;
+      rLimb(g, hx, hy, kx, ky, 3.1, 2.7, fc(i ? P.bodyD : P.body), 2.5, i === 1);
+      rLimb(g, kx, ky, ax, ay, 2.7, 2.3, fc(i ? dk(P.bodyD, 0.1) : dk(P.body, 0.1)), 2.4, i === 1);
+      rPoly(g, [[ax - 1.8, ay + 1], [ax - 4.8, ay + 4.4], [ax + 0.6, ay + 3.4]], fc(P.claw), 1.8);
+      rPoly(g, [[ax + 0.4, ay + 1.4], [ax + 3.8, ay + 4.6], [ax + 2.8, ay + 1.2]], fc(P.claw), 1.8);
     }
     // 꼬리
     const tsw = Math.sin(t * 3.2 + seed) * 3;
-    rLimb(g, -6, -36, -15, -31 + tsw * 0.4, 2.4, 1.9, fc(P.bodyD), 2.3, true);
-    rLimb(g, -15, -31 + tsw * 0.4, -21, -36 + tsw, 1.9, 1.3, fc(P.bodyD), 2.2, true);
-    rPoly(g, [[-21, -36 + tsw], [-26, -42 + tsw], [-23, -33 + tsw]], fc(P.bodyD), 2.0);
+    rLimb(g, -6, -33, -15, -28 + tsw * 0.4, 2.7, 2.1, fc(P.bodyD), 2.4, true);
+    rLimb(g, -15, -28 + tsw * 0.4, -22, -33 + tsw, 2.1, 1.4, fc(P.bodyD), 2.3, true);
+    rPoly(g, [[-22, -33 + tsw], [-27, -39 + tsw], [-24, -30 + tsw]], fc(P.bodyD), 2.2);
     // 몸통
-    rEllGrad(g, 0, -42, 10.8, 10.2, 0.05, fc(lt(P.body, 0.18)), fc(P.bodyD), 2.8);
-    rEll(g, 4.5, -39, 5.6, 6.8, 0.15, fc(P.belly), 0);
+    rEllGrad(g, 0, -38, 12.2, 10.6, 0.05, fc(lt(P.body, 0.18)), fc(P.bodyD), 2.9);
+    rEll(g, 5, -35.5, 6.4, 7.4, 0.15, fc(P.belly), 0);
     // 뒷팔
-    const bsh = { x: -5, y: -47 }, bha = { x: -11 - 2 * w + 8 * s, y: -40 - 6 * w - 4 * s };
-    rLimb(g, bsh.x, bsh.y, (bsh.x + bha.x) / 2 - 2, (bsh.y + bha.y) / 2, 2.5, 2.1, fc(P.bodyD), 2.2, true);
-    rLimb(g, (bsh.x + bha.x) / 2 - 2, (bsh.y + bha.y) / 2, bha.x, bha.y, 2.1, 1.9, fc(P.bodyD), 2.2, true);
-    rCirc(g, bha.x, bha.y, 2.3, fc(dk(P.bodyD, 0.1)), 2.0);
+    const bsh = { x: -5.5, y: -43 }, bha = { x: -13 - 2.5 * w + 9 * s, y: -36 - 4 * w - 3 * s };
+    rLimb(g, bsh.x, bsh.y, (bsh.x + bha.x) / 2 - 2, (bsh.y + bha.y) / 2, 2.8, 2.4, fc(P.bodyD), 2.3, true);
+    rLimb(g, (bsh.x + bha.x) / 2 - 2, (bsh.y + bha.y) / 2, bha.x, bha.y, 2.4, 2.1, fc(P.bodyD), 2.3, true);
+    rCirc(g, bha.x, bha.y, 2.6, fc(dk(P.bodyD, 0.1)), 2.1);
     // 머리
-    g.save(); g.translate(2, -63); g.rotate(-0.06 + 0.10 * w + 0.12 * s);
-    const r = 12.6;
+    g.save(); g.translate(2, -62); g.rotate(-0.06 + 0.10 * w + 0.12 * s);
+    const r = 15.4;
     // 뿔 2개
     g.beginPath(); g.moveTo(-r * 0.5, -r * 0.7); g.quadraticCurveTo(-r * 1.2, -r * 1.2, -r * 0.86, -r * 1.75); g.quadraticCurveTo(-r * 0.5, -r * 1.25, -r * 0.04, -r * 0.92); g.closePath(); g.fillStyle = fc(P.horn); g.fill(); strokeOL(g, 2.2);
     g.beginPath(); g.moveTo(r * 0.16, -r * 0.94); g.quadraticCurveTo(r * 0.62, -r * 1.36, r * 0.44, -r * 1.8); g.quadraticCurveTo(r * 0.8, -r * 1.24, r * 0.5, -r * 0.8); g.closePath(); g.fillStyle = fc(P.horn); g.fill(); strokeOL(g, 2.2);
@@ -2533,28 +2544,28 @@ const RIG = (function () {
     rPoly(g, [[r * 0.66, r * 0.32], [r * 0.8, r * 0.3], [r * 0.72, r * 0.5]], fc('#fff6dc'), 1.0);
     g.restore();
     // 앞팔 + 화염구
-    const shF = { x: 7, y: -47 };
-    const hand = { x: 14 - 13 * w + 6 * s + (acting ? 0 : Math.sin(t * 2.6 + seed) * 1.0), y: -43 - 9 * w - 2 * s };
-    const el = { x: (shF.x + hand.x) / 2 + 2.5, y: (shF.y + hand.y) / 2 + 2.5 };
-    rLimb(g, shF.x, shF.y, el.x, el.y, 2.8, 2.4, fc(P.body), 2.3, false);
-    rLimb(g, el.x, el.y, hand.x, hand.y, 2.4, 2.0, fc(dk(P.body, 0.08)), 2.2, false);
-    rCirc(g, hand.x, hand.y, 2.5, fc(dk(P.body, 0.1)), 2.0);
+    const shF = { x: 8, y: -43 };
+    const hand = { x: 15 - 27 * w + 24 * s + (acting ? 0 : Math.sin(t * 2.6 + seed) * 1.0), y: -40 - 4 * w + 1 * s };
+    const el = { x: (shF.x + hand.x) / 2 + 2.8, y: (shF.y + hand.y) / 2 + 2.8 };
+    rLimb(g, shF.x, shF.y, el.x, el.y, 3.1, 2.7, fc(P.body), 2.5, false);
+    rLimb(g, el.x, el.y, hand.x, hand.y, 2.7, 2.3, fc(dk(P.body, 0.08)), 2.4, false);
+    rCirc(g, hand.x, hand.y, 3.0, fc(dk(P.body, 0.1)), 2.1);
     // 화염구: 손 위에서 타오름, 공격 시 앞으로 발사
-    const fx = hand.x + 2 + 13 * s, fy = hand.y - 2 - 1.0 * Math.sin(t * 6 + seed);
-    const fr = (4.0 + 1.2 * w + 2.0 * s) * (1 + 0.12 * Math.sin(t * 11 + seed));
+    const fx = hand.x + 2 + 14 * s, fy = hand.y - 2 - 1.0 * Math.sin(t * 6 + seed);
+    const fr = (4.6 + 1.3 * w + 2.2 * s) * (1 + 0.12 * Math.sin(t * 11 + seed));
     rGlow(g, fx, fy, fr * 3.4, P.fire, 0.5 + 0.25 * w + 0.2 * s);
     rCirc(g, fx, fy, fr, fc(P.fire), 1.8);
     rCirc(g, fx - fr * 0.2, fy - fr * 0.25, fr * 0.5, fc(P.fireHot), 0);
     g.restore();
     // 앞쪽 날개(몸 앞으로 겹쳐 그림)
     g.save(); g.translate(0, hover);
-    drawImpWing(g, 2, -47, 0.85 + flap, P, false);
+    drawImpWing(g, 2, -45, 0.85 + flap, P, false);
     g.restore();
-    if (s > 0.2) { g.save(); g.globalCompositeOperation = 'lighter'; rGlow(g, 26, -46, 18, P.fire, 0.4 * s); g.restore(); }
+    if (s > 0.2) { g.save(); g.globalCompositeOperation = 'lighter'; rGlow(g, 30, -42, 20, P.fire, 0.4 * s); g.restore(); }
   }
   function drawImpWing(g, bx, by, flap, P, back) {
     const a0 = -2.1 - flap * 1.2;
-    const L = back ? 21 : 24;
+    const L = back ? 22 : 25;
     const tx = bx + Math.cos(a0) * L, ty = by + Math.sin(a0) * L;
     const mx = bx + Math.cos(a0 + 0.65) * L * 0.85, my = by + Math.sin(a0 + 0.65) * L * 0.85;
     g.beginPath();
@@ -2918,6 +2929,6 @@ const RIG = (function () {
     },
     heroPose: function (charId, o) { return computeHeroPose(heroSpec(charId, o && o.asc), o || {}); },
     specOf: heroSpec,
-    WLEN, BUILDS, ENEMY_DH, VERSION: 'r6-rig'
+    WLEN, BUILDS, ENEMY_DH, VERSION: 'r6-rig-sd'
   };
 })();
