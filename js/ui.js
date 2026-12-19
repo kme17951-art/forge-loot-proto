@@ -370,6 +370,18 @@ function drawHUD() {
     txtC(label, sx + w / 2, 21, 5.5, TAGS[a.tag].col);
     sx -= 2;
   }
+  // 보스 체력바
+  const bossU = G.battle ? G.battle.units.find(u => u.isBoss && !u.dead) : null;
+  if (bossU) {
+    const bw = Math.min(W - 24, 190), bx = (W - bw) / 2, by = LAYOUT.hud - 8;
+    ctx.fillStyle = 'rgba(6,4,10,0.92)';
+    ctx.fillRect(bx - 1, by - 1, bw + 2, 7);
+    ctx.fillStyle = '#2a0d10'; ctx.fillRect(bx, by, bw, 5);
+    const k = clamp(bossU.hp / bossU.maxHp, 0, 1);
+    ctx.fillStyle = '#ff6a3a'; ctx.fillRect(bx, by, Math.round(bw * k), 5);
+    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(bx, by, Math.round(bw * k), 1.2);
+    txtC(bossU.name + ' ' + Math.ceil(bossU.hp) + '/' + bossU.maxHp, W / 2, by - 8, 5, '#ffd0c0', '600');
+  }
   // 모드 표시
   if (G.mode === 'arena') {
     txtC('투기장 · ' + (G.battle ? G.battle.vsName : ''), W / 2, 4, 7, '#b26bf0');

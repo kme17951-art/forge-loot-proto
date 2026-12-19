@@ -501,6 +501,22 @@ function updateBattle(dt) {
     u.x = clamp(u.x, f.x + 10, f.x + f.w - 10);
     u.y = clamp(u.y, f.y + 12, f.y + f.h - 10);
   }
+  // 아군/적군 서로 밀어내기 (뭉침 방지)
+  const live = b.units.filter(u => !u.dead);
+  for (let i = 0; i < live.length; i++) {
+    for (let j = i + 1; j < live.length; j++) {
+      const a = live[i], c2 = live[j];
+      if (a.side !== c2.side) continue;
+      const dx = c2.x - a.x, dy = c2.y - a.y;
+      const min = (a.size + c2.size) * 0.42;
+      const d = Math.hypot(dx, dy);
+      if (d > 0.01 && d < min) {
+        const push = (min - d) * 0.45;
+        a.x -= dx / d * push; a.y -= dy / d * push * 0.8;
+        c2.x += dx / d * push; c2.y += dy / d * push * 0.8;
+      }
+    }
+  }
   // 투사체
   for (const p of b.projectiles) {
     p.t += dt;
