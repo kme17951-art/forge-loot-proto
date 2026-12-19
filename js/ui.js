@@ -552,48 +552,7 @@ function drawNewBadge(x, y, size, t) {
   ctx.fillRect(sx, sy, 1.2, 1.2);
   ctx.restore();
 }
-const CUTIN = { img: {}, masked: {} };
-function cutinImage(id) {
-  let im = CUTIN.img[id];
-  if (!im) {
-    im = new Image();
-    im.src = 'assets/cutins/' + id + '.webp';
-    CUTIN.img[id] = im;
-  }
-  return im;
-}
-/* 좌우 경계를 부드럽게 지우는 마스크 캔버스 */
-function cutinMasked(id, sideKey) {
-  const key = id + '|' + sideKey;
-  if (CUTIN.masked[key]) return CUTIN.masked[key];
-  const im = cutinImage(id);
-  if (!im.complete || !im.naturalWidth) return null;
-  const cw = 320, ch = 180;
-  const c = document.createElement('canvas');
-  c.width = cw; c.height = ch;
-  const x = c.getContext('2d');
-  x.drawImage(im, 0, 0, cw, ch);
-  x.globalCompositeOperation = 'destination-out';
-  const g = x.createLinearGradient(0, 0, cw, 0);
-  if (sideKey === 'right') { g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.34, 'rgba(0,0,0,0.15)'); g.addColorStop(0.62, 'rgba(0,0,0,0)'); }
-  else if (sideKey === 'left') { g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.38, 'rgba(0,0,0,0.15)'); g.addColorStop(0.66, 'rgba(0,0,0,1)'); }
-  else { g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.12, 'rgba(0,0,0,0)'); g.addColorStop(0.88, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,1)'); }
-  x.fillStyle = g; x.fillRect(0, 0, cw, ch);
-  const gv = x.createLinearGradient(0, 0, 0, ch);
-  gv.addColorStop(0, 'rgba(0,0,0,1)'); gv.addColorStop(0.1, 'rgba(0,0,0,0)'); gv.addColorStop(0.9, 'rgba(0,0,0,0)'); gv.addColorStop(1, 'rgba(0,0,0,1)');
-  x.fillStyle = gv; x.fillRect(0, 0, cw, ch);
-  CUTIN.masked[key] = c;
-  return c;
-}
-/* 직업별 궁극기 컷인 연출 배치 */
-const CUTIN_ROLE = {
-  warrior: { side: 'right', y: 0.5, scale: 1.12, rot: -0.05, dur: 0.95 },
-  tank: { side: 'right', y: 0.55, scale: 1.16, rot: 0.03, dur: 1.0 },
-  assassin: { side: 'center', y: 0.42, scale: 1.02, rot: 0.0, dur: 0.8 },
-  archer: { side: 'topRight', y: 0.16, scale: 0.9, rot: -0.06, dur: 0.8 },
-  mage: { side: 'center', y: 0.38, scale: 1.12, rot: 0, dur: 1.05 },
-  healer: { side: 'topCenter', y: 0.14, scale: 1.0, rot: 0, dur: 1.05 }
-};
+/* 궁극기 역할 판별 (컷인 팝업 없음 — 전장 역할별 스킬 이펙트 선택용) */
 function cutinRoleOf(c) {
   if (!c) return 'warrior';
   if (isHealerChar(c)) return 'healer';
