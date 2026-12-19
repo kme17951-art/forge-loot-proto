@@ -91,18 +91,19 @@ const G = {
   teamOpen: false, selectedChar: null, forgeSel: [], forgeResult: null,
   arenaOpp: 0, arenaResult: null, introT: 0, lastWinner: null,
   awayGold: 0, bossFlash: 0,
-  paused: false
+  paused: false, stageBackup: null, charFromRoster: false
 };
 function msg(text, col, sub) { G.msg = { text, col: col || '#ffd76a', sub: sub || '' }; G.msgT = 2.8; }
 
 /* ───────── 입력 ───────── */
-const IN = { x: 0, y: 0, down: false, hot: [], hotPrev: [], hover: null, touch: false };
+const IN = { x: 0, y: 0, down: false, hot: [], hotPrev: [], hover: null, touch: false, overlayHotFrom: -1, downOnHot: false, lastY: 0, dragY: 0 };
 function toLogical(cx, cy) {
   const r = cv.getBoundingClientRect();
   return { x: (cx - r.left) / V.scale, y: (cy - r.top) / V.scale };
 }
 function hitUI(x, y) {
-  for (let i = IN.hotPrev.length - 1; i >= 0; i--) {
+  const from = IN.overlayHotFrom >= 0 ? IN.overlayHotFrom : 0;
+  for (let i = IN.hotPrev.length - 1; i >= from; i--) {
     const b = IN.hotPrev[i];
     if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return b;
   }
@@ -113,23 +114,44 @@ cv.addEventListener('pointerdown', e => {
   if (typeof SFX !== 'undefined') SFX.init();
   IN.touch = e.pointerType === 'touch';
   const p = toLogical(e.clientX, e.clientY);
+  IN.down = true; IN.lastY = p.y; IN.dragY = p.y;
   const b = hitUI(p.x, p.y);
+  IN.downOnHot = !!b;
   if (b) { onUIClick(b); return; }
+  if (handleOverlayClick(p)) return;       // 창이 열려 있으면 배경 클릭은 닫기(또는 무시)
   onFieldClick(p);
 });
 cv.addEventListener('pointermove', e => {
   const p = toLogical(e.clientX, e.clientY);
   IN.x = p.x; IN.y = p.y;
+  // 캐릭터 상세창 스크롤: 내용 영역을 위아래로 드래그(터치 포함)
+  if (IN.down && !IN.downOnHot && isScrollOverlay()) {
+    if (Math.abs(p.y - IN.dragY) > 2.5) {
+      UI.charScroll = clamp(UI.charScroll - (p.y - IN.lastY), 0, UI.charScrollMax || 0);
+    }
+  }
+  IN.lastY = p.y;
   const b = hitUI(p.x, p.y);
   IN.hover = b ? b.id : null;
   if (b && b.id === 'charSlot') IN.hoverChar = b.data;
 });
-cv.addEventListener('pointerup', e => { IN.down = false; });
+cv.addEventListener('pointerup', e => { IN.down = false; IN.downOnHot = false; });
+cv.addEventListener('pointercancel', e => { IN.down = false; IN.downOnHot = false; });
+cv.addEventListener('wheel', e => {
+  if (isScrollOverlay()) {
+    e.preventDefault();
+    const k = e.deltaMode === 1 ? 16 : 1;
+    UI.charScroll = clamp(UI.charScroll + (e.deltaY * k) / V.scale, 0, UI.charScrollMax || 0);
+  }
+}, { passive: false });
 cv.addEventListener('contextmenu', e => e.preventDefault());
 window.addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (k === ' ') { e.preventDefault(); toggleSpeed(); }
-  if (k === 'escape') { if (G.modal) G.modal = null; }
+  if (k === 'escape') {
+    if (G.recruitChar) G.recruitChar = null;
+    else if (G.rosterOpen || G.screen !== 'battle' || G.modal) closeCurrentOverlay();
+  }
   if (k === 'm') { const m = SFX.toggle(); SAVE.muted = m; writeSave(); msg(m ? '소리 꺼짐' : '소리 켜짐', '#9fd0ff'); }
   if (SFX) SFX.init();
 });
@@ -219,6 +241,7 @@ function finishMeasure() {
   SAVE.roster[m.charId] = g;
   if (SAVE.team.length < 8) SAVE.team.push(m.charId);
   writeSave();
+  if (typeof refreshBattleTeam === 'function') refreshBattleTeam();
   SFX.recruitReveal && SFX.recruitReveal(g >= 4);
 }
 function releaseChar(charId) {
@@ -739,6 +762,7 @@ function endBattle(b, win) {
       SFX.lose();
     }
     G.modal = 'arenaResult';
+    G.screen = 'arena';
   }
   writeSave();
 }
@@ -765,6 +789,7 @@ function checkAscend(charId, trigger) {
   gradeUp(charId, jump);
   const after = gradeOf(charId);
   writeSave();
+  if (typeof refreshBattleTeam === 'function') refreshBattleTeam();
   G.banner = { t: 0, name: c.hidden.name, charName: c.name, desc: c.hidden.desc, color: c.hidden.aura || '#ffd76a', gradeFrom: before, gradeTo: after };
   SFX.ascend();
   msg('히든 전직! ' + c.hidden.name, c.hidden.aura, c.name + ' 각성');

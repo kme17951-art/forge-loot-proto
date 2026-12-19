@@ -3,7 +3,11 @@
    UI · 8:8 전장 렌더 · 덱 편성 · 모루 · 투기장
    ═══════════════════════════════════════════════════════════════ */
 const FONT_STACK = '"Galmuri11","DungGeunMo","NeoDunggeunmo","Apple SD Gothic Neo","Malgun Gothic",sans-serif';
+const UI = { charPage: 0, forgePage: 0, charScroll: 0, charScrollMax: 0, overlayRect: null };
+const TXT_ALIGNS = { left: 1, center: 1, right: 1, start: 1, end: 1 };
 function txt(s, x, y, size, col, align, weight) {
+  // 예전 호출부가 굵기('600' 등)를 align 자리에 넘겨 ctx.textAlign이 깨지던 문제 방지
+  if (align !== undefined && !TXT_ALIGNS[align]) { weight = align; align = 'left'; }
   ctx.font = (weight || 'bold') + ' ' + size + 'px ' + FONT_STACK;
   ctx.textAlign = align || 'left';
   ctx.textBaseline = 'top';
@@ -17,19 +21,30 @@ function measure(s, size, weight) {
   ctx.font = (weight || 'bold') + ' ' + size + 'px ' + FONT_STACK;
   return ctx.measureText(s).width;
 }
-function wrapText(s, x, y, maxW, size, col, lineH) {
-  ctx.font = 'bold ' + size + 'px ' + FONT_STACK;
-  const words = s.split(' ');
-  let line = '', yy = y;
-  lineH = lineH || size + 2;
+function wrapLines(s, maxW, size) {
+  ctx.font = '600 ' + size + 'px ' + FONT_STACK;
+  const words = String(s).split(' ');
+  const out = [];
+  let line = '';
   for (const w of words) {
     const test = line ? line + ' ' + w : w;
-    if (ctx.measureText(test).width > maxW && line) {
-      txt(line, x, yy, size, col, 'left', '600');
-      line = w; yy += lineH;
-    } else line = test;
+    if (ctx.measureText(test).width > maxW && line) { out.push(line); line = w; }
+    else line = test;
   }
-  if (line) txt(line, x, yy, size, col, 'left', '600');
+  if (line) out.push(line);
+  return out;
+}
+function wrapText(s, x, y, maxW, size, col, lineH) {
+  lineH = lineH || size + 2;
+  wrapLines(s, maxW, size).forEach((line, i) => txt(line, x, y + i * lineH, size, col, 'left', '600'));
+}
+function fitText(s, maxW, size, weight) {
+  s = String(s);
+  if (maxW <= 0) return '';
+  if (measure(s, size, weight) <= maxW) return s;
+  let out = s;
+  while (out.length > 1 && measure(out + '…', size, weight) > maxW) out = out.slice(0, -1);
+  return out + '…';
 }
 function panel(x, y, w, h, opt) {
   opt = opt || {};
@@ -420,6 +435,12 @@ function gradeBadge(x, y, charId, size) {
   const fs = G0.l.length > 2 ? h * 0.52 : h * 0.66;
   txtC(G0.l, x + w / 2, y + (h - fs) / 2, fs, '#0d0a16');
 }
+function gradeBadgeW(charId, size) {
+  const g = gradeOf(charId);
+  if (g == null) return 0;
+  const h = (size || 9) * 0.85;
+  return h + Math.max(0, GRADES[g].l.length - 1) * h * 0.55;
+}
 function drawBench() {
   const b = LAYOUT.bench;
   panel(b.x, b.y, b.w, b.h, { bg: 'rgba(10,8,16,0.96)', border: '#2e2842', inner: false });
@@ -463,7 +484,7 @@ function drawBench() {
     if (id) {
       const it = equippedItem(id);
       drawCharIcon(id, cx + cw / 2 - sz / 2 - (it ? 2 : 0), cy + 1, sz, { bob: true, seed: i });
-      gradeBadge(cx + 1.5, cy + 1.5, id, 8);
+      gradeBadge(cx + cw - 2 - gradeBadgeW(id, 8), cy + 1.5, id, 8);
       if (it) drawBossWeaponBadge(it, cx + cw - 9, cy + 1);
       if (asc) txt('★', cx + cw - 7, cy + ch - 9, 5, '#ffe27a');
       IN.hot.push({ id: 'charSlot', x: cx, y: cy, w: cw - 2, h: ch - 2, data: id });
@@ -477,19 +498,20 @@ function drawBench() {
 /* ═════════ 로스터 (30종) ═════════ */
 function drawRoster() {
   const W = V.w, H = V.h;
-  ctx.fillStyle = 'rgba(6,4,12,0.92)'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(6,4,12,0.88)'; ctx.fillRect(0, 0, W, H);
   const pw = Math.min(W - 6, 380), ph = Math.min(H - 6, 330);
-  const px = (W - pw) / 2, py = (H - ph) / 2;
+  const px = Math.round((W - pw) / 2), py = Math.round((H - ph) / 2);
+  UI.overlayRect = { x: px, y: py, w: pw, h: ph };
   panel(px, py, pw, ph);
   txt('로스터 · 30종', px + 8, py + 5, 8, '#ffd76a');
-  txt('보유 ' + Object.keys(SAVE.roster).length + '/30   정수 ' + (SAVE.essence || 0), px + 8, py + 16, 5.5, '#a89cc8', '600');
-  txt('영입 ' + recruitCost() + 'G', px + pw - 8, py + 15, 6, canRecruit() ? '#ffd76a' : '#8a6a5a', 'right');
+  txt('보유 ' + Object.keys(SAVE.roster).length + '/30   정수 ' + (SAVE.essence || 0), px + 8, py + 16, 5.5, '#a89cc8', 'left', '600');
+  txt('영입 ' + recruitCost() + 'G', px + pw - 24, py + 16, 6, canRecruit() ? '#ffd76a' : '#8a6a5a', 'right');
   btn('close', px + pw - 18, py + 4, 14, 12, 'X', { bg: '#3a2030', border: '#a06a80' });
   const cols = pw < 280 ? 5 : 6;
   const rowsN = Math.ceil(CHARS.length / cols);
   const gx = px + 5, gy = py + 26;
   const cw = (pw - 10) / cols;
-  const chh = Math.min((ph - 34) / rowsN, cw * 1.35);
+  const chh = Math.min((ph - 26 - 17) / rowsN, cw * 1.35);
   CHARS.forEach((c, i) => {
     const cx = gx + (i % cols) * cw, cy = gy + Math.floor(i / cols) * chh;
     const g = gradeOf(c.id);
@@ -508,12 +530,12 @@ function drawRoster() {
       txtC('?', cx + cw / 2, cy + chh - 9, 6, '#5a5078');
     } else {
       drawCharIcon(c.id, cx + cw / 2 - sz / 2, cy + 1, sz, {});
-      gradeBadge(cx + cw - 9, cy + 1, c.id, 8);
+      gradeBadge(cx + cw - 2 - gradeBadgeW(c.id, 8), cy + 1, c.id, 8);
       if (asc) txt('★', cx + 1.5, cy + 1.5, 5, '#ffe27a');
     }
-    IN.hot.push({ id: owned ? 'charSlot' : 'recruitChar', x: cx, y: cy, w: cw - 2, h: chh - 2, data: c.id });
+    IN.hot.push({ id: owned ? 'charSlot' : 'recruitChar', x: cx, y: cy, w: cw - 2, h: chh - 2, data: c.id, fromRoster: true });
   });
-  txtC('빈 칸을 누르면 영혼 공명으로 영입합니다', px + pw / 2, py + ph - 10, 5, '#7a7098', '600');
+  txtC('빈 칸을 누르면 영혼 공명으로 영입합니다', px + pw / 2, py + ph - 11, 5, '#7a7098', '600');
 }
 
 /* ═════════ 영입 확인 ═════════ */
@@ -523,7 +545,8 @@ function drawRecruitConfirm() {
   const W = V.w, H = V.h;
   ctx.fillStyle = 'rgba(4,3,8,0.86)'; ctx.fillRect(0, 0, W, H);
   const pw = Math.min(W - 20, 250), ph = Math.min(H - 30, 158);
-  const px = (W - pw) / 2, py = (H - ph) / 2;
+  const px = Math.round((W - pw) / 2), py = Math.round((H - ph) / 2);
+  UI.overlayRect = { x: px, y: py, w: pw, h: ph };
   panel(px, py, pw, ph, { border: '#5a4a8a' });
   txtC('영혼 공명', W / 2, py + 6, 9, '#b26bf0');
   const sz = 54;
@@ -531,9 +554,9 @@ function drawRecruitConfirm() {
   ctx.drawImage(tintSprite(CHAR_SPR[c.id].down[0], '#05040a', 1), W / 2 - sz / 2, py + 18, sz, sz);
   ctx.globalAlpha = 1;
   txtC('??? — 정체 불명', W / 2, py + 18 + sz + 1, 6, '#8a7ab0');
-  txtC(c.role + ' · ' + c.tag + ' · ' + WTYPE[c.weapon].name, W / 2, py + 18 + sz + 10, 5, '#9a90b8', '600');
+  txtC(fitText(c.role + ' · ' + c.tag + ' · ' + WTYPE[c.weapon].name, pw - 10, 5), W / 2, py + 18 + sz + 10, 5, '#9a90b8', '600');
   const cost = recruitCost();
-  txtC('비용 ' + cost + 'G  (보유 ' + SAVE.gold.toLocaleString() + 'G)', W / 2, py + 18 + sz + 18, 5.5, canRecruit() ? '#ffd76a' : '#ff8a8a');
+  txtC(fitText('비용 ' + cost + 'G  (보유 ' + SAVE.gold.toLocaleString() + 'G)', pw - 10, 5.5), W / 2, py + 18 + sz + 18, 5.5, canRecruit() ? '#ffd76a' : '#ff8a8a');
   btn('recruitGo', px + pw / 2 - 62, py + ph - 34, 60, 15, '측정 시작', { size: 6.5, disabled: !canRecruit(), bg: '#3a2050', border: '#b26bf0', col: '#f0e0ff' });
   btn('recruitNo', px + pw / 2 + 2, py + ph - 34, 60, 15, '취소', { size: 6.5 });
   txtC('E ~ S 등급은 운명입니다', W / 2, py + ph - 16, 5, '#6f6488', '600');
@@ -627,156 +650,269 @@ function allRoster() {
 function drawCharModal(charId) {
   const W = V.w, H = V.h;
   const c = CH_BY_ID[charId] || CHARS[0];
-  ctx.fillStyle = 'rgba(6,4,12,0.84)'; ctx.fillRect(0, 0, W, H);
-  const pw = Math.min(W - 10, 340), ph = Math.min(H - 10, 290);
-  const px = (W - pw) / 2, py = (H - ph) / 2;
+  ctx.fillStyle = 'rgba(6,4,12,0.78)'; ctx.fillRect(0, 0, W, H);
+  const pw = Math.min(W - 8, 350), ph = Math.min(H - 8, 300);
+  const px = Math.round((W - pw) / 2), py = Math.round((H - ph) / 2);
+  UI.overlayRect = { x: px, y: py, w: pw, h: ph };
   panel(px, py, pw, ph);
   const asc = !!SAVE.asc[c.id];
   const gidx = gradeOf(c.id);
   const gcol = gidx == null ? '#6a6088' : GRADES[gidx].col;
-  txt(c.name + (asc ? '  ★' : ''), px + 8 + (gidx != null ? 9 + GRADES[gidx].l.length * 3.2 + 3 : 0), py + 6, 9, asc ? '#ffe9a0' : '#f0eaff');
+  const narrow = pw < 260;
+
+  // 헤더: 등급 배지 + 이름 + X
+  let nameX = px + 8;
   if (gidx != null) {
     const gl = GRADES[gidx].l;
-    const bw = 9 + gl.length * 3.2;
-    ctx.fillStyle = gcol; ctx.fillRect(px + 7, py + 5, bw, 11);
-    txtC(gl, px + 7 + bw / 2, py + 7, gl.length > 2 ? 4.6 : gl.length > 1 ? 5.4 : 7, '#0d0a16');
+    const bh = 11;
+    const bw = bh * 0.85 + Math.max(0, gl.length - 1) * bh * 0.85 * 0.55;
+    ctx.fillStyle = gcol; ctx.fillRect(px + 7, py + 5, bw, bh);
+    const fs = gl.length > 2 ? 5.2 : gl.length > 1 ? 6.4 : 8;
+    txtC(gl, px + 7 + bw / 2, py + 5 + (bh - fs) / 2, fs, '#0d0a16');
+    nameX = px + 7 + bw + 4;
   }
+  txt(fitText(c.name + (asc ? '  ★' : ''), px + pw - 24 - nameX, 9), nameX, py + 6, 9, asc ? '#ffe9a0' : '#f0eaff');
   btn('close', px + pw - 18, py + 4, 14, 12, 'X', { bg: '#3a2030', border: '#a06a80' });
-  txt(c.role + ' · ' + c.tag, px + 8, py + 18, 6, TAGS[c.tag] ? TAGS[c.tag].col : '#8ff7ff');
-  // 초상화
-  const big = pw < 250 ? 44 : 54;
-  const sprX = px + 8, sprY = py + 28;
-  panel(sprX, sprY, big + 8, big + 8, { bg: 'rgba(24,20,36,0.9)', border: asc ? '#ffd76a' : '#3a3450', inner: false });
-  drawCharIcon(c.id, sprX + 4, sprY + 4, big, {});
-  // 스탯
-  const sx = sprX + big + 16;
-  const gear = equipWeaponFor(c.id);
-  const syn = synergyBonus(SAVE.team);
-  const hp = Math.round(c.hp * syn.maxHp * (asc ? 1.08 : 1));
-  const atk = Math.round((c.atk + gear * syn.gear) * syn.atk * (asc ? 1.1 : 1));
-  txt('체력 ' + hp, sx, sprY + 1, 6.5, '#ffb0b0');
-  txt('공격력 ' + atk, sx, sprY + 11, 6.5, '#ffd76a');
-  txt('사거리 ' + c.range + ' · 공속 ' + c.cd.toFixed(2) + 's', sx, sprY + 21, 5.5, '#c0b8d4', '600');
-  txt('공명 ' + (gidx != null ? GRADES[gidx].l + ' (x' + GRADES[gidx].mul.toFixed(2) + ')' : '-'), sx + 78, sprY + 1, 5.5, gcol);
-  txt('특성 · ' + c.passive.name, sx, sprY + 31, 5.5, '#8ff7ff');
-  wrapText(c.passive.desc, sx, sprY + 39, pw - (sx - px) - 8, 5, '#b9afd0', 6.5);
-  // 출전 토글
+  txt(fitText(c.role + ' · ' + c.tag, pw - 16, 6), px + 8, py + 18, 6, TAGS[c.tag] ? TAGS[c.tag].col : '#8ff7ff');
+
+  const headH = 27, footH = 18;
+  const viewX = px + 2, viewY = py + headH, viewW = pw - 4, viewH = Math.max(20, ph - headH - footH);
+
+  // 스탯 (makeAllyUnit과 같은 계산식 — 등급 배율·시너지·장비 반영)
+  const syn = synergyBonus(SAVE.team.filter(id => CH_BY_ID[id]));
+  const gm = gradeMul(c.id);
+  const gear = equipWeaponFor(c.id) * syn.gear * gm;
+  const magicMul = c.range > 40 ? syn.magic : 1;
+  const hp = Math.round(c.hp * syn.maxHp * gm * (asc ? 1.08 : 1));
+  const atk = Math.round((c.atk * gm + gear) * syn.atk * magicMul * (asc ? 1.1 : 1));
+
+  const big = narrow ? 42 : 54;
+  const boxW = big + 8;
+  const statsX = px + 8 + boxW + 6;
+  const wideBtn = !narrow;
+  const statsRight = wideBtn ? px + pw - 66 : px + pw - 8;
+  const statsW = Math.max(30, statsRight - statsX);
+  const statLines = [
+    ['체력 ' + hp, '#ffb0b0', 6.5],
+    ['공격력 ' + atk, '#ffd76a', 6.5],
+    ['사거리 ' + c.range + ' · 공속 ' + c.cd.toFixed(2) + 's', '#c0b8d4', 5.5],
+    ['공명 ' + (gidx != null ? GRADES[gidx].l + ' (x' + GRADES[gidx].mul.toFixed(2) + ')' : '-'), gcol, 5.5],
+    ['특성 · ' + c.passive.name, '#8ff7ff', 5.5]
+  ];
+  const descLines = wrapLines(c.passive.desc, statsW, 5);
+  const statsH = 44 + descLines.length * 6.5;
+  const secAH = Math.max(boxW, statsH);
+
+  // 세로 레이아웃 (스크롤 영역 기준 상대 좌표)
+  let y = 3;
+  const A = { y };
+  y += secAH;
+  if (narrow) y += 4 + 15;             // 좁은 화면: 버튼 줄
+  const B = { y: y + 6, h: 34 };
+  y = B.y + B.h;
+  const C = { y: y + 6, h: 26 };
+  y = C.y + C.h;
+  const D = { y: y + 6 };
+  D.gridY = D.y + 10;
+  const rowsN = LAYOUT.portrait ? 3 : 2;
+  const cols = narrow ? 4 : 5;
+  y = D.gridY + rowsN * 20 + 2;
+  const contentH = y;
+  UI.charScrollMax = Math.max(0, contentH - viewH);
+  UI.charScroll = clamp(UI.charScroll || 0, 0, UI.charScrollMax);
+  const oy = viewY - UI.charScroll;
+
+  // 출전/방출/영입 버튼
   const deployed = SAVE.team.includes(c.id);
-  btn('release_' + c.id, px + pw - 60, py + 45, 52, 12, '방출', { size: 5.5, bg: '#2a1018', border: '#8a3a48', col: '#ffb0b0', disabled: gidx == null });
-  btn('deploy_' + c.id, px + pw - 60, py + 28, 52, 14, deployed ? '출전 해제' : '출전', {
-    size: 6, bg: deployed ? '#3a2030' : '#1e2c40', border: deployed ? '#c06a7a' : '#6aa8ff',
-    col: deployed ? '#ffd0d0' : '#cfe6ff', disabled: !deployed && SAVE.team.length >= 8
-  });
-  if (gidx == null) {
-    btn('recruitHere', px + pw - 60, py + 60, 52, 12, '영입 ' + recruitCost() + 'G', { size: 5, disabled: !canRecruit(), bg: '#2a1a40', border: '#8a6ab8', col: '#e0d0ff' });
+  const defs = [];
+  if (gidx != null) {
+    defs.push({ id: 'deploy_' + c.id, label: deployed ? '출전 해제' : '출전', h: 14,
+      opt: { size: 6, bg: deployed ? '#3a2030' : '#1e2c40', border: deployed ? '#c06a7a' : '#6aa8ff', col: deployed ? '#ffd0d0' : '#cfe6ff', disabled: !deployed && SAVE.team.length >= 8 } });
+    defs.push({ id: 'release_' + c.id, label: '방출', h: 12,
+      opt: { size: 5.5, bg: '#2a1018', border: '#8a3a48', col: '#ffb0b0' } });
+  } else {
+    defs.push({ id: 'recruitHere', label: '영입 ' + recruitCost() + 'G', h: 14,
+      opt: { size: 5.5, bg: '#2a1a40', border: '#8a6ab8', col: '#e0d0ff', disabled: !canRecruit() } });
   }
-  // 히든 전직 카드 (실루엣 + 은유 힌트)
-  const hy = py + 30 + big + 12;
-  const hh = 34;
-  panel(px + 6, hy, pw - 12, hh, { bg: asc ? 'rgba(50,38,14,0.9)' : 'rgba(16,14,24,0.92)', border: asc ? '#ffd76a' : '#2e2842', inner: false });
-  if (c.hidden) {
-    if (asc) {
-      drawCharIcon(c.id, px + 9, hy + 3, 26, {});
-      txt('히든 전직 달성 · ' + c.hidden.name, px + 40, hy + 4, 6.5, c.hidden.aura || '#ffd76a');
-      wrapText(c.hidden.desc, px + 40, hy + 13, pw - 56, 5, '#e0d8c0', 6);
-    } else {
-      // 실루엣
-      ctx.globalAlpha = 0.55;
-      ctx.drawImage(tintSprite((CHAR_SPR[c.id].down[0]), '#000000', 1), px + 12, hy + 4, 24, 24);
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = '#4a3a6a'; ctx.lineWidth = 0.8;
-      ctx.strokeRect(px + 11.5, hy + 3.5, 25, 25);
-      txt('??? 히든 전직', px + 42, hy + 4, 6.5, '#8a7ab0');
-      txt('“' + c.hint + '”', px + 42, hy + 14, 5, '#a89cc8', '600');
-      txt('조건을 만족하면 각성합니다', px + 42, hy + 24, 4.5, '#6f6488', '600');
+  const scrollHotFrom = IN.hot.length;
+
+  // ── 스크롤 영역 시작 ──
+  ctx.save();
+  ctx.beginPath(); ctx.rect(viewX, viewY, viewW, viewH); ctx.clip();
+
+  // 출전/방출/영입 버튼 (내용과 함께 스크롤)
+  if (wideBtn) {
+    let by = oy + A.y;
+    for (const d of defs) {
+      btn(d.id, px + pw - 60, by, 52, d.h, d.label, d.opt);
+      by += d.h + 3;
     }
   } else {
-    txt('히든 전직 없음 — 대신 뛰어난 기본 성능', px + 10, hy + 12, 5.5, '#8a80a8', '600');
+    const bw2 = Math.floor((pw - 16 - 4) / 2);
+    let bx = px + 8;
+    const by = oy + A.y + secAH + 4;
+    for (const d of defs) {
+      btn(d.id, bx, by, bw2, 15, d.label, Object.assign({ size: 6.5 }, d.opt));
+      bx += bw2 + 4;
+    }
   }
-  // 장비 슬롯
-  const ey = hy + hh + 6;
-  const it = equippedItem(c.id);
-  panel(px + 6, ey, pw - 12, 26, { bg: 'rgba(24,20,36,0.9)', border: it ? RAR[it.rarity].col : '#3a3450', inner: false });
-  txt('무기', px + 10, ey + 3, 5.5, '#9a90b8', '600');
-  if (it) {
-    ctx.drawImage(getWeaponSpriteO(it.type, it.rarity, it.awaken), px + 8, ey + 6, 16, 16);
-    txt(it.name, px + 26, ey + 4, 6, RAR[it.rarity].col);
-    txt('공격력 +' + it.atk + (it.type === c.weapon ? '  (전용 +25%)' : ''), px + 26, ey + 13, 5, '#c0b8d4', '600');
-    btn('unequip_' + c.id, px + pw - 46, ey + 6, 38, 13, '해제', { size: 5.5, bg: '#2a1a20', border: '#8a5a6a', col: '#ffd0d0' });
+
+  // A. 초상화 + 스탯
+  const ax = px + 8, ay = oy + A.y;
+  panel(ax, ay, boxW, boxW, { bg: 'rgba(24,20,36,0.9)', border: asc ? '#ffd76a' : '#3a3450', inner: false });
+  drawCharIcon(c.id, ax + 4, ay + 4, big, {});
+  txt(fitText(statLines[0][0], statsW, 6.5), statsX, ay, 6.5, statLines[0][1]);
+  txt(fitText(statLines[1][0], statsW, 6.5), statsX, ay + 10, 6.5, statLines[1][1]);
+  txt(fitText(statLines[2][0], statsW, 5.5, '600'), statsX, ay + 20, 5.5, statLines[2][1], 'left', '600');
+  txt(fitText(statLines[3][0], statsW, 5.5), statsX, ay + 28, 5.5, statLines[3][1]);
+  txt(fitText(statLines[4][0], statsW, 5.5), statsX, ay + 36, 5.5, statLines[4][1]);
+  descLines.forEach((ln, i) => txt(ln, statsX, ay + 44 + i * 6.5, 5, '#b9afd0', 'left', '600'));
+
+  // B. 히든 전직 카드
+  const hx = px + 6, hy = oy + B.y, hw = pw - 12;
+  panel(hx, hy, hw, B.h, { bg: asc ? 'rgba(50,38,14,0.9)' : 'rgba(16,14,24,0.92)', border: asc ? '#ffd76a' : '#2e2842', inner: false });
+  if (c.hidden) {
+    if (asc) {
+      drawCharIcon(c.id, hx + 3, hy + 4, 26, {});
+      txt(fitText('히든 전직 달성 · ' + c.hidden.name, hw - 38, 6.5), hx + 34, hy + 4, 6.5, c.hidden.aura || '#ffd76a');
+      wrapLines(c.hidden.desc, hw - 40, 5).slice(0, 3).forEach((ln, i) => txt(ln, hx + 34, hy + 13 + i * 6, 5, '#e0d8c0', 'left', '600'));
+    } else {
+      ctx.globalAlpha = 0.55;
+      ctx.drawImage(tintSprite((CHAR_SPR[c.id].down[0]), '#000000', 1), hx + 6, hy + 5, 24, 24);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = '#4a3a6a'; ctx.lineWidth = 0.8;
+      ctx.strokeRect(hx + 5.5, hy + 4.5, 25, 25);
+      txt(fitText('??? 히든 전직', hw - 40, 6.5), hx + 36, hy + 4, 6.5, '#8a7ab0');
+      txt(fitText('“' + c.hint + '”', hw - 40, 5, '600'), hx + 36, hy + 14, 5, '#a89cc8', 'left', '600');
+      txt(fitText('조건을 만족하면 각성합니다', hw - 40, 4.5, '600'), hx + 36, hy + 24, 4.5, '#6f6488', 'left', '600');
+    }
   } else {
-    txt('장비 없음 — 아래에서 장착', px + 26, ey + 10, 5.5, '#8a80a8', '600');
+    txt(fitText('히든 전직 없음 — 대신 뛰어난 기본 성능', hw - 16, 5.5, '600'), hx + 8, hy + 13, 5.5, '#8a80a8', 'left', '600');
   }
-  // 인벤토리
-  const iy = ey + 30;
-  const iw = pw - 12;
-  txt('가방 ' + SAVE.inv.length + '개', px + 8, iy, 5.5, '#9a90b8');
-  const cols = pw < 260 ? 4 : 5;
-  const cellW = iw / cols;
-  const rowsN = LAYOUT.portrait ? 3 : 2;
-  const start = clamp(UI.charPage * cols * rowsN, 0, Math.max(0, SAVE.inv.length - 1));
-  for (let i = 0; i < cols * rowsN; i++) {
+
+  // C. 무기 슬롯
+  const wx = px + 6, wy = oy + C.y, ww = pw - 12;
+  const it = equippedItem(c.id);
+  panel(wx, wy, ww, C.h, { bg: 'rgba(24,20,36,0.9)', border: it ? RAR[it.rarity].col : '#3a3450', inner: false });
+  txt('무기', wx + 4, wy + 3, 5, '#9a90b8', 'left', '600');
+  if (it) {
+    ctx.drawImage(getWeaponSpriteO(it.type, it.rarity, it.awaken), wx + 2, wy + 8, 16, 16);
+    const tw = ww - 24 - 44;
+    txt(fitText(it.name, tw, 6), wx + 22, wy + 4, 6, RAR[it.rarity].col);
+    txt(fitText('공격력 +' + it.atk + (it.type === c.weapon ? '  (전용 +25%)' : ''), tw, 5, '600'), wx + 22, wy + 13, 5, '#c0b8d4', 'left', '600');
+    btn('unequip_' + c.id, wx + ww - 42, wy + 6, 38, 13, '해제', { size: 5.5, bg: '#2a1a20', border: '#8a5a6a', col: '#ffd0d0' });
+  } else {
+    txt(fitText('장비 없음 — 아래에서 장착', ww - 28, 5.5, '600'), wx + 20, wy + 11, 5.5, '#8a80a8', 'left', '600');
+  }
+
+  // D. 가방
+  const bx0 = px + 6;
+  const cellW = (pw - 12) / cols;
+  const perPage = cols * rowsN;
+  const pages = Math.max(1, Math.ceil(SAVE.inv.length / perPage));
+  UI.charPage = clamp(UI.charPage || 0, 0, pages - 1);
+  const start = UI.charPage * perPage;
+  txt(fitText('가방 ' + SAVE.inv.length + '개', pw - 16, 5.5), px + 8, oy + D.y, 5.5, '#9a90b8');
+  if (!SAVE.inv.length) {
+    txt(fitText('비어 있음 — 적을 처치하면 장비가 드롭됩니다', pw - 16, 5, '600'), px + 8, oy + D.gridY + 4, 5, '#6f6488', 'left', '600');
+  }
+  for (let i = 0; i < perPage; i++) {
     const idx = start + i;
     const item = SAVE.inv[idx];
     if (!item) continue;
-    const cx = px + 6 + (i % cols) * cellW;
-    const cy = iy + 8 + Math.floor(i / cols) * 20;
+    const cx = bx0 + (i % cols) * cellW;
+    const cy2 = oy + D.gridY + Math.floor(i / cols) * 20;
     const isEq = it && it.uid === item.uid;
     ctx.fillStyle = isEq ? hexA(RAR[item.rarity].col, 0.2) : 'rgba(20,18,30,0.92)';
-    ctx.fillRect(cx, cy, cellW - 2, 18);
+    ctx.fillRect(cx, cy2, cellW - 2, 18);
     ctx.strokeStyle = isEq ? RAR[item.rarity].col : '#332c48';
     ctx.lineWidth = isEq ? 1 : 0.6;
-    ctx.strokeRect(cx + 0.3, cy + 0.3, cellW - 2.6, 17.4);
-    ctx.drawImage(getWeaponSprite(item.type, item.rarity, item.awaken), cx + 1, cy + 2, 14, 14);
-    txt('+' + item.atk, cx + 16, cy + 3, 5, '#e8e0f4');
-    txt(item.type, cx + 16, cy + 10, 4, RAR[item.rarity].col, 'left', '600');
-    IN.hot.push({ id: 'equipItem', x: cx, y: cy, w: cellW - 2, h: 18, data: item.uid });
+    ctx.strokeRect(cx + 0.3, cy2 + 0.3, cellW - 2.6, 17.4);
+    ctx.drawImage(getWeaponSprite(item.type, item.rarity, item.awaken), cx + 1, cy2 + 2, 14, 14);
+    txt(fitText('+' + item.atk, cellW - 18, 5), cx + 16, cy2 + 3, 5, '#e8e0f4');
+    txt(fitText(WTYPE[item.type].name, cellW - 18, 4, '600'), cx + 16, cy2 + 10, 4, RAR[item.rarity].col, 'left', '600');
+    // 스크롤로 가려진 부분은 클릭 영역에서 제외
+    const vy0 = Math.max(cy2, viewY), vy1 = Math.min(cy2 + 18, viewY + viewH);
+    if (vy1 - vy0 >= 4) IN.hot.push({ id: 'equipItem', x: cx, y: vy0, w: cellW - 2, h: vy1 - vy0, data: item.uid });
   }
-  btn('iprev', px + 6, py + ph - 16, 20, 12, '<', { size: 6, disabled: UI.charPage <= 0 });
-  btn('inext', px + 30, py + ph - 16, 20, 12, '>', { size: 6 });
-  txtC('아이템을 누르면 장착 · 판매는 모루에서', px + pw / 2 + 14, py + ph - 14, 5, '#7a7098', '600');
+  ctx.restore();
+  // ── 스크롤 영역 끝 ──
+  // 스크롤로 가려진 버튼은 클릭되지 않게 정리 (보이는 부분에만 반응)
+  for (let i = IN.hot.length - 1; i >= scrollHotFrom; i--) {
+    const hb = IN.hot[i];
+    if (hb.y < viewY - 0.5 || hb.y + hb.h > viewY + viewH + 0.5) IN.hot.splice(i, 1);
+  }
+
+  // 스크롤 막대
+  if (UI.charScrollMax > 0) {
+    const trackH = viewH - 2, tx = px + pw - 4;
+    ctx.fillStyle = 'rgba(255,255,255,0.07)';
+    ctx.fillRect(tx, viewY + 1, 2, trackH);
+    const thumbH = Math.max(8, trackH * viewH / contentH);
+    const thumbY = viewY + 1 + (trackH - thumbH) * (UI.charScroll / UI.charScrollMax);
+    ctx.fillStyle = 'rgba(200,180,255,0.55)';
+    ctx.fillRect(tx, thumbY, 2, thumbH);
+  }
+
+  // 푸터: 페이지 이동 + 안내
+  const fy = py + ph - 15;
+  btn('iprev', px + 6, fy, 20, 12, '<', { size: 6, disabled: UI.charPage <= 0 });
+  txtC((UI.charPage + 1) + '/' + pages, px + 38, fy + 2, 5.5, '#a89cc8', '600');
+  btn('inext', px + 52, fy, 20, 12, '>', { size: 6, disabled: UI.charPage >= pages - 1 });
+  const hint = UI.charScrollMax > 0 ? '휠·드래그로 스크롤' : '아이템을 누르면 장착';
+  txtC(hint, px + pw / 2 + 16, fy + 2, 5, '#7a7098', '600');
 }
 
 /* ═════════ 모루 ═════════ */
 function drawForge() {
   const W = V.w, H = V.h;
-  ctx.fillStyle = 'rgba(6,4,12,0.9)'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(6,4,12,0.86)'; ctx.fillRect(0, 0, W, H);
   const pw = Math.min(W - 8, 360), ph = Math.min(H - 8, 310);
-  const px = (W - pw) / 2, py = (H - ph) / 2;
+  const px = Math.round((W - pw) / 2), py = Math.round((H - ph) / 2);
+  UI.overlayRect = { x: px, y: py, w: pw, h: ph };
   panel(px, py, pw, ph);
+  const narrow = pw < 280;
   txt('모루 — 합성', px + 8, py + 5, 9, '#ffd76a');
   btn('close', px + pw - 18, py + 4, 14, 12, 'X', { bg: '#3a2030', border: '#a06a80' });
-  txt('같은 등급 장비 2개를 합성하면 상위 등급!', px + 8, py + 17, 5.5, '#c0b8d4', '600');
+  txt(fitText('같은 등급 장비 2개를 합성하면 상위 등급!', pw - 80, 5.5, '600'), px + 8, py + 17, 5.5, '#c0b8d4', 'left', '600');
   txt('대성공 ' + Math.round(fuseGreatChance() * 100) + '%', px + pw - 8, py + 17, 5.5, '#ffd76a', 'right');
   // 선택 슬롯 2개
-  const sy = py + 26;
+  const sy = py + 25;
+  const sw = narrow ? Math.floor((pw - 16 - 4) / 2) : 54;
   for (let i = 0; i < 2; i++) {
-    const sx = px + 8 + i * 58;
-    panel(sx, sy, 54, 26, { bg: 'rgba(24,20,36,0.9)', border: '#3a3450', inner: false });
+    const sx = px + 8 + i * (sw + 4);
+    panel(sx, sy, sw, 26, { bg: 'rgba(24,20,36,0.9)', border: '#3a3450', inner: false });
     const sel = G.forgeSel[i] ? SAVE.inv.find(x => x.uid === G.forgeSel[i]) : null;
     if (sel) {
       ctx.drawImage(getWeaponSpriteO(sel.type, sel.rarity, sel.awaken), sx + 2, sy + 4, 16, 16);
-      txt(sel.name.slice(0, 8), sx + 20, sy + 4, 5, RAR[sel.rarity].col);
+      txt(fitText(sel.name, sw - 22, 5), sx + 20, sy + 4, 5, RAR[sel.rarity].col);
       txt('+' + sel.atk, sx + 20, sy + 12, 5, '#e8e0f4');
     } else {
-      txtC('비어있음', sx + 27, sy + 9, 5, '#6f6488', '600');
+      txtC('비어있음', sx + sw / 2, sy + 9, 5, '#6f6488', '600');
     }
   }
   const canFuse = G.forgeSel.length === 2 && (() => {
     const a = SAVE.inv.find(x => x.uid === G.forgeSel[0]), b = SAVE.inv.find(x => x.uid === G.forgeSel[1]);
     return a && b && a.rarity === b.rarity && a.rarity < 5;
   })();
-  btn('fuse', px + 132, sy + 6, 60, 15, '합성', {
-    size: 6.5, disabled: !canFuse, bg: '#3a2a12', border: canFuse ? '#ffb84a' : '#5a4a30', col: '#ffe0a0'
-  });
-  btn('clear', px + 196, sy + 6, 40, 15, '비우기', { size: 5.5 });
+  let listY;
+  if (narrow) {
+    const by = sy + 30;
+    btn('fuse', px + 8, by, 60, 15, '합성', { size: 6.5, disabled: !canFuse, bg: '#3a2a12', border: canFuse ? '#ffb84a' : '#5a4a30', col: '#ffe0a0' });
+    btn('clear', px + 72, by, 44, 15, '비우기', { size: 5.5 });
+    listY = by + 21;
+  } else {
+    btn('fuse', px + 132, sy + 6, 60, 15, '합성', { size: 6.5, disabled: !canFuse, bg: '#3a2a12', border: canFuse ? '#ffb84a' : '#5a4a30', col: '#ffe0a0' });
+    btn('clear', px + 196, sy + 6, 40, 15, '비우기', { size: 5.5 });
+    listY = sy + 32;
+  }
   // 인벤토리
-  const cols = pw < 280 ? 4 : 6;
-  const listY = sy + 32;
-  const rowsN = Math.max(2, Math.floor((ph - (listY - py) - 30) / 22));
+  const cols = narrow ? 4 : 6;
+  const rowsN = Math.max(1, Math.floor((py + ph - 16 - 2 - listY) / 22));
   const cellW = (pw - 12) / cols;
   const perPage = cols * rowsN;
   const pages = Math.max(1, Math.ceil(SAVE.inv.length / perPage));
-  UI.forgePage = clamp(UI.forgePage, 0, pages - 1);
+  UI.forgePage = clamp(UI.forgePage || 0, 0, pages - 1);
   const start = UI.forgePage * perPage;
   for (let i = 0; i < perPage; i++) {
     const it = SAVE.inv[start + i];
@@ -791,13 +927,13 @@ function drawForge() {
     ctx.strokeRect(cx + 0.3, cy + 0.3, cellW - 3.6, 19.4);
     ctx.drawImage(getWeaponSprite(it.type, it.rarity, it.awaken), cx + 2, cy + 3, 14, 14);
     txt('+' + it.atk, cx + 17, cy + 3, 5.5, RAR[it.rarity].col);
-    txt(WTYPE[it.type].name, cx + 17, cy + 11, 4.5, '#a89cc8', 'left', '600');
+    txt(fitText(WTYPE[it.type].name, cellW - 20, 4.5, '600'), cx + 17, cy + 11, 4.5, '#a89cc8', 'left', '600');
     IN.hot.push({ id: 'forgeItem', x: cx, y: cy, w: cellW - 3, h: 20, data: it.uid });
   }
-  btn('fprev', px + 6, py + ph - 16, 20, 12, '<', { size: 6, disabled: pages <= 1 });
-  txtC((UI.forgePage + 1) + '/' + pages + ' · ' + SAVE.inv.length + '개', px + 58, py + ph - 14, 5.5, '#a89cc8', '600');
-  btn('fnext', px + 96, py + ph - 16, 20, 12, '>', { size: 6, disabled: pages <= 1 });
-  btn('selldup', px + pw - 86, py + ph - 16, 78, 12, '같은 등급 자동선택', { size: 4.8 });
+  btn('fprev', px + 6, py + ph - 16, 20, 12, '<', { size: 6, disabled: UI.forgePage <= 0 });
+  txtC((UI.forgePage + 1) + '/' + pages + ' · ' + SAVE.inv.length + '개', px + 52, py + ph - 14, 5.5, '#a89cc8', '600');
+  btn('fnext', px + 74, py + ph - 16, 20, 12, '>', { size: 6, disabled: UI.forgePage >= pages - 1 });
+  btn('selldup', px + pw - 84, py + ph - 16, 78, 12, '같은 등급 자동선택', { size: 4.8 });
   if (G.forgeResult) {
     const r = G.forgeResult;
     const rx = (W - 150) / 2, ry = H * 0.5 - 26;
@@ -813,9 +949,10 @@ function drawForge() {
 /* ═════════ 투기장 ═════════ */
 function drawArena() {
   const W = V.w, H = V.h;
-  ctx.fillStyle = 'rgba(6,4,12,0.9)'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(6,4,12,0.86)'; ctx.fillRect(0, 0, W, H);
   const pw = Math.min(W - 10, 330), ph = Math.min(H - 10, 280);
-  const px = (W - pw) / 2, py = (H - ph) / 2;
+  const px = Math.round((W - pw) / 2), py = Math.round((H - ph) / 2);
+  UI.overlayRect = { x: px, y: py, w: pw, h: ph };
   panel(px, py, pw, ph, { border: '#6a4a9a' });
   txt('투기장 — 8:8 대전', px + 8, py + 5, 9, '#b26bf0');
   btn('close', px + pw - 18, py + 4, 14, 12, 'X', { bg: '#3a2030', border: '#a06a80' });
@@ -824,8 +961,8 @@ function drawArena() {
   const opp = GHOST_DECKS[G.arenaOpp % GHOST_DECKS.length];
   const oy = py + 30;
   panel(px + 6, oy, pw - 12, ph - 52, { bg: 'rgba(24,18,36,0.9)', border: '#4a3a6a', inner: false });
-  txt(opp.name, px + 12, oy + 5, 7.5, '#e0c8ff');
-  txt('상대 랭크 · ' + opp.rank + '   전력 x' + opp.power.toFixed(2), px + 12, oy + 15, 5.5, '#a89cc8', '600');
+  txt(fitText(opp.name, pw - 24, 7.5), px + 12, oy + 5, 7.5, '#e0c8ff');
+  txt(fitText('상대 랭크 · ' + opp.rank + '   전력 x' + opp.power.toFixed(2), pw - 24, 5.5, '600'), px + 12, oy + 15, 5.5, '#a89cc8', 'left', '600');
   // 상대 덱 미리보기
   const n = opp.deck.length;
   const cw = Math.min(22, (pw - 24) / n);
@@ -847,7 +984,7 @@ function drawArena() {
   });
   if (G.arenaResult) {
     const r = G.arenaResult;
-    const rw = 160, rh = 62;
+    const rw = Math.min(160, pw - 8), rh = 62;
     const rx = (W - rw) / 2, ry = H / 2 - rh / 2;
     panel(rx, ry, rw, rh, { bg: 'rgba(14,10,22,0.98)', border: r.win ? '#ffd76a' : '#8a5a6a' });
     txtC(r.win ? '승리!' : '패배', W / 2, ry + 6, 11, r.win ? '#ffe27a' : '#ff8a8a');
@@ -938,38 +1075,151 @@ function drawBattleScene() {
 }
 
 /* ═════════ 클릭 처리 ═════════ */
+function isOverlayOpen() {
+  return !!(G.measure || G.recruitChar || G.rosterOpen || G.screen === 'roster' || G.screen === 'forge' || G.screen === 'arena');
+}
+function isScrollOverlay() {
+  return !!(G.screen === 'roster' && G.selectedChar && !G.rosterOpen && !G.recruitChar && !G.measure);
+}
+function handleOverlayClick(p) {
+  if (G.measure) return true;                 // 공명 연출 중에는 배경 클릭 무시
+  if (G.recruitChar) {                        // 영입 확인창: 바깥 클릭 = 취소
+    const r = UI.overlayRect;
+    if (r && (p.x < r.x || p.x > r.x + r.w || p.y < r.y || p.y > r.y + r.h)) { G.recruitChar = null; SFX.tap(); }
+    return true;
+  }
+  if (!isOverlayOpen()) return false;
+  const r = UI.overlayRect;
+  const inside = r && p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+  if (!inside) closeCurrentOverlay();          // 창 바깥(어두운 배경) 클릭 = 닫기
+  return true;                                 // 창 안쪽 빈 곳 클릭은 전장/벤치로 통과시키지 않는다
+}
+function closeCurrentOverlay() {
+  if (G.recruitChar) { G.recruitChar = null; SFX.tap(); return; }
+  if (G.rosterOpen) { G.rosterOpen = false; G.screen = 'battle'; G.selectedChar = null; G.charFromRoster = false; SFX.tap(); return; }
+  if (G.screen === 'roster') {
+    // 캐릭터 상세 닫기 — 로스터에서 열었으면 로스터로, 벤치/전장에서 열었으면 전장으로
+    G.selectedChar = null;
+    if (G.charFromRoster) { G.charFromRoster = false; G.rosterOpen = true; G.screen = 'battle'; }
+    else G.screen = 'battle';
+    SFX.tap();
+    return;
+  }
+  if (G.screen === 'forge') { G.screen = 'battle'; SFX.tap(); return; }
+  if (G.screen === 'arena') {
+    if (G.mode === 'arena') leaveArena(); else G.screen = 'battle';
+    SFX.tap();
+    return;
+  }
+  G.screen = 'battle'; G.modal = null; G.selectedChar = null; G.rosterOpen = false;
+}
+function leaveArena() {
+  G.arenaResult = null; G.modal = null; G.mode = 'stage';
+  if (G.stageBackup && !G.stageBackup.over) {
+    G.battle = G.stageBackup; G.stageBackup = null;
+    rescaleBattle();
+  } else {
+    G.stageBackup = null;
+    startBattle('stage');
+  }
+  G.screen = 'battle';
+}
+function toggleSpeed() { G.speed = G.speed === 1 ? 2 : G.speed === 2 ? 3 : 1; SFX.tap(); }
 function onFieldClick(p) {
-  if (G.modal) return;
+  if (isOverlayOpen() || G.modal) return;
   const b = G.battle;
   if (!b) return;
   // 유닛을 누르면 그 캐릭터 상세
   for (const u of b.units) {
     if (u.side !== 'ally' || u.dead) continue;
     if (Math.abs(p.x - u.x) < u.size * 0.7 && Math.abs(p.y - (u.y - u.size / 2)) < u.size * 0.8) {
-      openChar(u.charId);
+      openChar(u.charId, false);
       return;
     }
   }
 }
-function openChar(charId) {
+function openChar(charId, fromRoster) {
   G.screen = 'roster';
   G.selectedChar = charId;
+  G.rosterOpen = false;
+  G.charFromRoster = !!fromRoster;
   UI.charPage = 0;
+  UI.charScroll = 0;
   SFX.tap();
 }
+/* 전투를 끊지 않고 출전 명단·장비 변화를 진행 중인 스테이지 전투에 바로 반영 */
+function refreshBattleTeam() {
+  const b = G.battle;
+  if (!b || b.mode !== 'stage' || b.over) return;
+  const field = LAYOUT.field;
+  const team = SAVE.team.filter(id => CH_BY_ID[id]).slice(0, 8);
+  const syn = synergyBonus(team);
+  const kept = {};
+  team.forEach(id => { kept[id] = true; });
+  const old = {};
+  for (const u of b.units) if (u.side === 'ally') old[u.charId] = u;
+  const units = [];
+  for (const u of b.units) {
+    if (u.side !== 'ally') { units.push(u); continue; }
+    if (!kept[u.charId]) continue;
+    const idx = team.indexOf(u.charId);
+    const fresh = makeAllyUnit(u.charId, idx, syn);
+    if (!fresh) continue;
+    const ratio = u.maxHp > 0 ? u.hp / u.maxHp : 1;
+    u.slot = idx; u.key = fresh.key; u.name = fresh.name; u.tag = fresh.tag; u.role = fresh.role;
+    u.atk = fresh.atk; u.range = fresh.range; u.cd = fresh.cd; u.speed = fresh.speed; u.ranged = fresh.ranged;
+    u.asc = fresh.asc; u.crit = fresh.crit; u.dmgTakenMul = fresh.dmgTakenMul; u.syn = syn;
+    u.maxHp = fresh.maxHp;
+    if (!u.dead) u.hp = Math.max(1, Math.min(fresh.maxHp, Math.round(fresh.maxHp * ratio)));
+    units.push(u);
+  }
+  team.forEach((id, i) => {
+    if (old[id]) return;
+    const nu = makeAllyUnit(id, i, syn);
+    if (nu) { placeUnit(nu, i, field); units.push(nu); }
+  });
+  for (const u of units) {
+    if (u.target && u.target.side === 'ally' && !kept[u.target.charId]) u.target = null;
+  }
+  for (const u of units) {
+    if (u.side === 'ally' && !u.dead) {
+      const p = slotPos('ally', u.slot, field);
+      u.homeX = p.x; u.homeY = p.y;
+    }
+  }
+  b.units = units;
+  b.syn = syn;
+  b.projectiles = b.projectiles.filter(p => !(p.owner && p.owner.side === 'ally' && !kept[p.owner.charId]));
+}
 function onUIClick(b) {
-  if (!b || b.disabled) { SFX.deny(); return; }
+  if (!b) return;
+  if (b.disabled) { SFX.deny(); return; }
   const id = b.id, d = b.data;
+  // 캐릭터별 동적 버튼 id (deploy_<id>, release_<id>, unequip_<id>)
+  if (id.indexOf('deploy_') === 0) { toggleDeploy(id.slice(7)); return; }
+  if (id.indexOf('release_') === 0) {
+    const cid = id.slice(8);
+    releaseChar(cid);
+    refreshBattleTeam();
+    if (G.selectedChar === cid) closeCurrentOverlay();
+    return;
+  }
+  if (id.indexOf('unequip_') === 0) {
+    equipTo(id.slice(8), null);
+    SFX.tap();
+    refreshBattleTeam();
+    return;
+  }
   switch (id) {
-    case 'forge': G.screen = 'forge'; G.rosterOpen = false; UI.forgePage = 0; break;
-    case 'roster': G.rosterOpen = true; G.screen = 'battle'; break;
+    case 'forge': G.screen = 'forge'; G.rosterOpen = false; G.selectedChar = null; G.charFromRoster = false; UI.forgePage = 0; break;
+    case 'roster': G.rosterOpen = true; G.screen = 'battle'; G.selectedChar = null; G.charFromRoster = false; break;
     case 'recruitChar': G.recruitChar = d; break;
     case 'recruitNo': G.recruitChar = null; break;
     case 'recruitHere': G.recruitChar = G.selectedChar; break;
     case 'recruitGo': {
       const cid = G.recruitChar;
       G.recruitChar = null;
-      if (cid) startRecruit(cid);
+      if (cid) { G.rosterOpen = false; G.selectedChar = null; G.screen = 'battle'; startRecruit(cid); }
       break;
     }
     case 'measureOk': {
@@ -978,32 +1228,18 @@ function onUIClick(b) {
       G.measure = null;
       if (cid && grade != null) {
         msg(CH_BY_ID[cid].name + ' 영입!', GRADES[grade].col, '공명 등급 ' + GRADES[grade].l);
-        if (G.mode === 'stage') startBattle('stage');
+        if (!G.battle || G.battle.mode !== 'stage') startBattle('stage');
+        else refreshBattleTeam();
       }
       break;
     }
-    case 'release_' + d: {
-      const cid = d;
-      if (G.modal === 'releaseOk') break;
-      releaseChar(cid);
-      G.selectedChar = null;
-      G.screen = G.rosterOpen ? 'battle' : 'battle';
-      if (G.mode === 'stage') startBattle('stage');
-      break;
-    }
-    case 'arena': G.screen = 'arena'; break;
-    case 'speed': G.speed = G.speed === 1 ? 2 : G.speed === 2 ? 3 : 1; break;
-    case 'close':
-      if (G.screen === 'roster' && G.modal === 'result') { G.modal = null; break; }
-      G.screen = 'battle'; G.modal = null; G.selectedChar = null; G.rosterOpen = false; break;
-    case 'charSlot': openChar(d); break;
-    case 'deploy_' + d:
-      toggleDeploy(d);
-      break;
-    case 'equipItem': equipTo(G.selectedChar, d); SFX.equip(); msg('장착 완료', '#8fdc6a'); break;
-    case 'unequip_' + d: equipTo(d, null); SFX.tap(); break;
-    case 'iprev': UI.charPage = Math.max(0, UI.charPage - 1); break;
-    case 'inext': UI.charPage++; break;
+    case 'arena': G.screen = 'arena'; G.rosterOpen = false; G.selectedChar = null; break;
+    case 'speed': toggleSpeed(); break;
+    case 'close': closeCurrentOverlay(); break;
+    case 'charSlot': openChar(d, !!b.fromRoster); break;
+    case 'equipItem': equipTo(G.selectedChar, d); SFX.equip(); msg('장착 완료', '#8fdc6a'); refreshBattleTeam(); break;
+    case 'iprev': UI.charPage = Math.max(0, UI.charPage - 1); UI.charScroll = 0; SFX.tap(); break;
+    case 'inext': UI.charPage++; UI.charScroll = 0; SFX.tap(); break;
     case 'forgeItem': {
       const i = G.forgeSel.indexOf(d);
       if (i >= 0) G.forgeSel.splice(i, 1);
@@ -1011,15 +1247,14 @@ function onUIClick(b) {
       SFX.tap();
       break;
     }
-    case 'clear': G.forgeSel = []; break;
+    case 'clear': G.forgeSel = []; SFX.tap(); break;
     case 'fuse': {
       const r = doFuse(G.forgeSel[0], G.forgeSel[1]);
-      if (r) { G.forgeSel = []; G.forgeResult = Object.assign({ t: 0 }, r); }
+      if (r) { G.forgeSel = []; G.forgeResult = Object.assign({ t: 0 }, r); refreshBattleTeam(); }
       else SFX.deny();
       break;
     }
     case 'selldup': {
-      // 같은 등급 2개 자동 선택 (가장 낮은 등급부터)
       const counts = {};
       for (const it of SAVE.inv) counts[it.rarity] = (counts[it.rarity] || 0) + 1;
       for (let r = 0; r < 5; r++) {
@@ -1029,29 +1264,33 @@ function onUIClick(b) {
           break;
         }
       }
+      SFX.tap();
       break;
     }
-    case 'fprev': UI.forgePage = Math.max(0, UI.forgePage - 1); break;
-    case 'fnext': UI.forgePage++; break;
-    case 'oppNext': G.arenaOpp++; break;
-    case 'fight':
+    case 'fprev': UI.forgePage = Math.max(0, UI.forgePage - 1); SFX.tap(); break;
+    case 'fnext': UI.forgePage++; SFX.tap(); break;
+    case 'oppNext': G.arenaOpp++; SFX.tap(); break;
+    case 'fight': {
+      if (G.mode === 'stage') G.stageBackup = (G.battle && !G.battle.over) ? G.battle : null;
       G.modal = null;
       G.mode = 'arena';
       G.screen = 'battle';
       startBattle('arena');
+      SFX.tap();
       break;
-    case 'resultOk': G.modal = null; G.arenaResult = null; break;
+    }
+    case 'resultOk': leaveArena(); SFX.tap(); break;
   }
 }
 function toggleDeploy(charId) {
+  if (!CH_BY_ID[charId] || gradeOf(charId) == null) { SFX.deny(); return; }
   const i = SAVE.team.indexOf(charId);
   if (i >= 0) { SAVE.team.splice(i, 1); }
   else if (SAVE.team.length < 8) { SAVE.team.push(charId); }
   else { SFX.deny(); msg('덱은 8명까지', '#ff9a9a'); return; }
   writeSave();
   SFX.tap();
-  // 전투 중이면 새로 구성
-  if (G.mode === 'stage' && G.battle && !G.battle.over) startBattle('stage');
+  refreshBattleTeam();     // 전투를 끊지 않고 출전 명단만 바로 반영
 }
 
 /* ═════════ 루프 ═════════ */
@@ -1071,19 +1310,13 @@ function update(dt) {
   // 드롭 연출
   for (const d of G.drops) { d.t += dt; if (d.t > 0.85) d.done = true; }
   G.drops = G.drops.filter(d => !d.done);
-  // 전투 진행
-  const overlay = G.measure || G.recruitChar || G.rosterOpen || G.screen === 'roster' || G.screen === 'forge' || G.screen === 'arena';
-  const active = !overlay && (G.screen === 'battle' || G.modal === 'arenaResult');
-  if (active && G.battle) {
+  // 전투 진행 — 어떤 창(상세·로스터·모루·투기장·영입)을 열어도 배경의 방치 전투는 멈추지 않는다.
+  if (G.battle) {
     if (!G.battle.over) {
-      const steps = G.speed;
-      for (let i = 0; i < steps; i++) updateBattle(dt);
+      for (let i = 0; i < G.speed; i++) updateBattle(dt);
     } else {
       G.battle.overT = (G.battle.overT || 0) + dt;
-      if (G.auto && G.battle.overT > 1.5 && !G.modal) {
-        if (G.mode === 'stage') startBattle('stage');
-        else { G.mode = 'stage'; G.screen = 'arena'; G.modal = 'arenaResult'; }
-      }
+      if (G.auto && G.battle.overT > 1.5 && G.battle.mode === 'stage') startBattle('stage');
     }
   }
 }
@@ -1101,19 +1334,29 @@ function draw() {
   drawHUD();
   drawBench();
   ctx.restore();
-  if (G.modal === 'arenaResult') { /* 결과는 투기장 화면에서 */ }
-  if (G.rosterOpen) drawRoster();
-  else if (G.screen === 'roster' && G.selectedChar) drawCharModal(G.selectedChar);
-  else if (G.screen === 'forge') drawForge();
-  else if (G.screen === 'arena') drawArena();
-  if (G.recruitChar && !G.measure) drawRecruitConfirm();
-  if (G.measure) drawMeasure();
+  UI.overlayRect = null;
+  const preOverlayHot = IN.hot.length;
+  let baseOverlay = false;
+  if (G.rosterOpen) { drawRoster(); baseOverlay = true; }
+  else if (G.screen === 'roster' && G.selectedChar) { drawCharModal(G.selectedChar); baseOverlay = true; }
+  else if (G.screen === 'forge') { drawForge(); baseOverlay = true; }
+  else if (G.screen === 'arena') { drawArena(); baseOverlay = true; }
+  let overlayFrom = baseOverlay ? preOverlayHot : -1;
+  if (G.recruitChar && !G.measure) {
+    overlayFrom = baseOverlay ? IN.hot.length : preOverlayHot;
+    UI.overlayRect = null;
+    drawRecruitConfirm();
+    baseOverlay = true;
+  }
+  if (G.measure) {
+    overlayFrom = IN.hot.length;
+    UI.overlayRect = null;
+    drawMeasure();
+    baseOverlay = true;
+  }
+  IN.overlayHotFrom = baseOverlay ? overlayFrom : -1;
   drawToast();
   drawBanner();
-  if (G.modal === 'arenaResult' && G.arenaResult) {
-    // 투기장 화면으로 복귀해 결과 표시
-    G.screen = 'arena';
-  }
   IN.hotPrev = IN.hot;
 }
 function loop(ts) {

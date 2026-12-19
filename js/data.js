@@ -380,7 +380,7 @@ const GHOST_DECKS = [
   { name: '붉은 송곳니 · 돌격대', deck: ['twinBlade', 'wanderer', 'shadowNinja', 'catRogue', 'bloodAssassin', 'guardian', 'steampunkGunner', 'pyromancer'], power: 1.08, rank: '골드' },
   { name: '서리 성좌 · 마법진', deck: ['frostQueen', 'pyromancer', 'saintess', 'siren', 'moonElf', 'guardian', 'paladin', 'necromancer'], power: 1.14, rank: '골드' },
   { name: '황금 성전 · 성역단', deck: ['paladin', 'valkyrie', 'saintess', 'guardian', 'smith', 'fallenAngel', 'bard', 'frostQueen'], power: 1.22, rank: '플래티넘' },
-  { name: '심연 상단 · 약탈자', deck: ['abyssWarden', 'vampireCount', 'bloodAssassin', 'gumiho', 'pyromancer', 'guardian', 'nightCrow', 'saintess'], power: 1.3, rank: '플래티넘' },
+  { name: '심연 상단 · 약탈자', deck: ['abyssWarden', 'vampireCount', 'bloodAssassin', 'gumiho', 'pyromancer', 'guardian', 'shadowNinja', 'saintess'], power: 1.3, rank: '플래티넘' },
   { name: '용암 군단 · 심연', deck: ['pyromancer', 'dragonKnight', 'dragonborn', 'babyDragon', 'clockwork', 'paladin', 'necromancer', 'pirateCaptain'], power: 1.42, rank: '다이아' }
 ];
 const RANKS = ['브론즈', '실버', '골드', '플래티넘', '다이아', '마스터'];
