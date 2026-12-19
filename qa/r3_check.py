@@ -134,7 +134,7 @@ async def mobile(pw, report, errs2):
     await pg.wait_for_timeout(900)
     await pg.evaluate(SETUP)
     await pg.wait_for_timeout(2600)
-    await pg.screenshot(path=OUT + PREFIX + "mobile-battle.png")
+    await pg.screenshot(path=OUT + PREFIX + "mobile.png")
     report["mobile_env"] = await pg.evaluate("() => ({ res: V.res, cw: cv.width, ch: cv.height, cssW: V.cssW, cssH: V.cssH, vw: V.w, vh: V.h, portrait: LAYOUT.portrait, smooth: ctx.imageSmoothingEnabled })")
     await pg.wait_for_timeout(500)
     await pg.screenshot(path=OUT + PREFIX + "mobile-battle2.png")
