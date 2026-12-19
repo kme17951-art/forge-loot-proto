@@ -346,11 +346,11 @@ function drawHUD() {
   const it = SAVE.equipped ? SAVE.inv.find(i => i.uid === SAVE.equipped) : null;
   const bx = 6, by = 24;
   const eqw = SAVE.equipped ? SAVE.inv.find(i => i.uid === SAVE.equipped) : null;
-  panel(bx, by, 74, 15, { bg: 'rgba(10,8,18,0.82)', border: eqw ? RAR[eqw.rarity].col : '#3e3656', inner: false });
+  panel(bx, by, 76, 17, { bg: 'rgba(10,8,18,0.82)', border: eqw ? RAR[eqw.rarity].col : '#3e3656', inner: false });
   if (it) {
-    ctx.drawImage(getWeaponSpriteO(it.type, it.rarity, it.awaken), bx + 1, by - 1, 18, 18);
-    txt(it.name.slice(0, 8), bx + 17, by + 1, 5.5, RAR[it.rarity].col);
-    txt('ATK ' + playerAtkValue(), bx + 17, by + 8, 5, '#c8c0d8', 'left', '600');
+    ctx.drawImage(getWeaponSpriteO(it.type, it.rarity, it.awaken), bx + 0, by + 0, 16, 16);
+    txt(it.name.slice(0, 8), bx + 16, by + 2, 5.5, RAR[it.rarity].col);
+    txt('ATK ' + playerAtkValue(), bx + 16, by + 9, 5, '#c8c0d8', 'left', '600');
   } else {
     txt('맨손', bx + 8, by + 3, 6, '#9a90b8');
     txt('ATK ' + playerAtkValue(), bx + 8, by + 10, 5, '#c8c0d8', 'left', '600');
