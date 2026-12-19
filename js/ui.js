@@ -1065,9 +1065,11 @@ function update(dt) {
     updatePickups(dt);
     updateFx(dt);
     updateSpawner(dt);
-    // 카메라
-    const tx = clamp(P.x - V.w / 2, 0, Math.max(0, G.arena.w - V.w));
-    const ty = clamp(P.y - V.h / 2, 0, Math.max(0, G.arena.h - V.h));
+    // 카메라 (보스전엔 보스도 화면에 담기게)
+    let fx = P.x, fy = P.y;
+    if (G.boss) { fx = P.x * 0.62 + G.boss.x * 0.38; fy = P.y * 0.62 + G.boss.y * 0.38; }
+    const tx = clamp(fx - V.w / 2, 0, Math.max(0, G.arena.w - V.w));
+    const ty = clamp(fy - V.h / 2, 0, Math.max(0, G.arena.h - V.h));
     G.cam.x = lerp(G.cam.x, tx, Math.min(1, dt * 7));
     G.cam.y = lerp(G.cam.y, ty, Math.min(1, dt * 7));
   } else if (G.state === 'dead') {

@@ -424,18 +424,18 @@ function startBoss() {
   if (G.boss || G.bossDefeated) return;
   const bd = bossForFloor(G.floor);
   const al = G.arena;
+  // 플레이어 근처(화면 안)에 등장
+  let bx0 = clamp(P.x, 70, al.w - 70);
+  let by0 = P.y - 105;
+  if (by0 < 66) by0 = P.y + 105;
+  by0 = clamp(by0, 62, al.h - 62);
   G.boss = {
     id: bd.id, def: bd.def, name: bd.def.name, title: bd.def.title,
-    x: al.w / 2, y: 110, vx: 0, vy: 0,
+    x: bx0, y: by0, vx: 0, vy: 0,
     hp: bd.hp, maxHp: bd.hp, dmg: bd.dmg, gold: bd.gold,
     size: bd.def.size, state: 'intro', t: 0, atkCd: 1.6, flash: 0, angle: 0,
     phase: 1, hurtT: 0, dead: false, spawnT: 3
   };
-  // 보스가 플레이어 위에 겹치지 않게, 그리고 등장 중엔 안전
-  if (Math.hypot(G.boss.x - P.x, G.boss.y - P.y) < 90) {
-    G.boss.y = P.y > al.h / 2 ? 90 : al.h - 90;
-    G.boss.x = al.w / 2;
-  }
   P.inv = Math.max(P.inv, 1.6);
   G.bossPending = true;
   G.bossBarShow = 1;
