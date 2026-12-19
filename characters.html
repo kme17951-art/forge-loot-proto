@@ -45,10 +45,10 @@
   <div>《소울 스쿼드: 8v8 오토배틀》 · 8:8 자동 전투 · 스테이지 방치 파밍 · 장비 합성 · 5층마다 보스 · 투기장</div>
   <div>kme17951-art.github.io/forge-loot-proto</div>
 </footer>
-<script src="js/audio.js?v=14"></script>
-<script src="js/sprites.js?v=14"></script>
-<script src="js/art.js?v=14"></script>
-<script src="js/data.js?v=14"></script>
+<script src="js/audio.js?v=16"></script>
+<script src="js/sprites.js?v=16"></script>
+<script src="js/art.js?v=16"></script>
+<script src="js/data.js?v=16"></script>
 <script>
 // 등급 범례
 const lg = document.getElementById('legend');
@@ -74,7 +74,7 @@ CHARS.forEach((def, i) => {
   x.scale(DPR, DPR);
   if (isHidden) {
     x.globalAlpha = 0.55;
-    ART.drawFighter(x, def, { x: W / 2, y: H - 8, s: 2.35, facing: 1, t: 0.4 + i * 0.3, anim: 'idle', sil: true, noShadow: true });
+    ART.drawFighter(x, def, { x: W / 2, y: H - 8, s: 2.35, facing: 1, t: 0.4 + i * 0.3, anim: 'idle', front: true, sil: true, noShadow: true });
     x.globalAlpha = 1;
   } else {
     // 약간의 배경 광휘
@@ -82,7 +82,7 @@ CHARS.forEach((def, i) => {
     gr.addColorStop(0, ((def.ult && def.ult.col) || '#8a7ad0') + '55');
     gr.addColorStop(1, ((def.ult && def.ult.col) || '#8a7ad0') + '00');
     x.fillStyle = gr; x.fillRect(0, 0, W, H);
-    ART.drawFighter(x, def, { x: W / 2, y: H - 8, s: 2.35, facing: 1, t: 0.4 + i * 0.3, anim: 'idle' });
+    ART.drawFighter(x, def, { x: W / 2, y: H - 8, s: 2.35, facing: 1, t: 0.4 + i * 0.3, anim: 'idle', front: true });
   }
   card.appendChild(cvs);
   const nm = document.createElement('div');

@@ -1,0 +1,19 @@
+<!doctype html><html><body style="margin:0;background:#0b0912"><canvas id="c"></canvas>
+<script src="../js/audio.js"></script>
+<script src="../js/sprites.js"></script>
+<script src="../js/art.js"></script>
+<script src="../js/data.js"></script>
+<script>
+const ids = ["wanderer", "twinBlade", "paladin", "saintess", "blossomDancer", "pumpkinFairy", "catRogue", "siren", "gumiho", "vampireCount", "moonElf", "steampunkGunner"];
+const cv=document.getElementById('c'), ctx=cv.getContext('2d');
+const cols=6, cw=300, ch=300, k=6;
+cv.width=cols*cw; cv.height=Math.ceil(ids.length/cols)*ch;
+ctx.fillStyle='#141020'; ctx.fillRect(0,0,cv.width,cv.height);
+ids.forEach((id,i)=>{
+  const cx=(i%cols)*cw, cy=Math.floor(i/cols)*ch;
+  ctx.fillStyle=(i%2)?'#171326':'#141020'; ctx.fillRect(cx,cy,cw,ch);
+  ctx.fillStyle='#8a80a8'; ctx.font='14px sans-serif'; ctx.fillText(id, cx+6, cy+16);
+  const def=CH_BY_ID[id];
+  ART.drawFighter(ctx, def, {x:cx+cw/2, y:cy+ch-20, s:k, facing:1, t:0.4+i*0.3, anim:'idle', front:true});
+});
+</script></body></html>

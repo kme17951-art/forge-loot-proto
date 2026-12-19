@@ -13,8 +13,11 @@ function resize() {
   const cssH = Math.max(240, Math.floor(window.innerHeight));
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   V.cssW = cssW; V.cssH = cssH; V.dpr = dpr;
-  // 픽셀 배율: 화면이 작으면 낮게, 크면 높게 (정수배)
-  let s = Math.round(Math.min(cssW / 330, cssH / 190));
+  // 픽셀 배율: 넓은 전장(가상 480×300 내외)이 나오도록 배율을 낮춤 (정수배)
+  const portraitPhone = cssW < Math.min(600, cssH * 0.9);
+  let s;
+  if (portraitPhone) s = 2;                                   // 세로 모바일: 기존 픽셀 밀도 유지
+  else s = Math.round(Math.min(cssW / 460, cssH / 280));
   s = Math.max(2, Math.min(5, s));
   V.scale = s;
   V.w = Math.floor(cssW / s);
@@ -30,19 +33,23 @@ function resize() {
 }
 function computeLayout() {
   const W = V.w, H = V.h;
-  const hud = W < 260 ? 34 : 40;
-  const portrait = W < H * 1.25;
+  const hud = 34;                                             // 슬림 상단 HUD (2줄: 정보 + 궁극기 게이지)
+  const portrait = W < H * 1.2;
   LAYOUT.portrait = portrait;
   LAYOUT.hud = hud;
   if (portrait) {
-    const benchH = Math.min(96, Math.max(64, Math.round(H * 0.24)));
+    const benchH = Math.min(88, Math.max(76, Math.round(H * 0.2)));
     LAYOUT.field = { x: 0, y: hud, w: W, h: H - hud - benchH };
     LAYOUT.bench = { x: 0, y: H - benchH, w: W, h: benchH };
   } else {
-    const benchW = Math.min(132, Math.max(92, Math.round(W * 0.26)));
-    LAYOUT.field = { x: 0, y: hud, w: W - benchW, h: H - hud };
-    LAYOUT.bench = { x: W - benchW, y: hud, w: benchW, h: H - hud };
+    const benchH = 44;                                        // 하단 슬림 바 (전장이 화면 전체 폭 사용)
+    LAYOUT.field = { x: 0, y: hud, w: W, h: H - hud - benchH };
+    LAYOUT.bench = { x: 0, y: H - benchH, w: W, h: benchH };
   }
+  // 전장 캐릭터 배율: 전장 폭이 넓을수록 1.0(44px 도트), 좁으면 살짝 축소해 16명이 겹치지 않게
+  const f = LAYOUT.field;
+  LAYOUT.battleScale = portrait ? clamp(f.w / 260, 0.62, 0.86) : clamp(f.w / 520, 0.74, 1.0);
+  LAYOUT.rowYs = [0.2, 0.4, 0.6, 0.81];
 }
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', () => setTimeout(resize, 120));
@@ -56,7 +63,8 @@ const defaultSave = () => ({
   stage: 1, best: 1, asc: {}, rank: 0, wins: 0, losses: 0,
   fusions: 0, muted: false, lastSeen: Date.now(), totalGold: 0, bossKills: 0,
   arenaWins: 0, essence: 0, recruits: 0,
-  tickets: 0, buffs: { atk: 0, hp: 0, spd: 0, crit: 0 }, autoReward: false, tacticalCount: 0
+  tickets: 0, buffs: { atk: 0, hp: 0, spd: 0, crit: 0 }, autoReward: false, tacticalCount: 0,
+  autoEquip: true, autoDeploy: true, autoUlt: true, newChars: {}, stars: {}, blessing: 0, seenChars: {}, summons: 0
 });
 let SAVE = defaultSave();
 function loadSave() {
@@ -74,6 +82,28 @@ function loadSave() {
       if (!SAVE.buffs || typeof SAVE.buffs !== 'object') SAVE.buffs = { atk: 0, hp: 0, spd: 0, crit: 0 };
       SAVE.buffs = Object.assign({ atk: 0, hp: 0, spd: 0, crit: 0 }, SAVE.buffs);
       SAVE.tickets = SAVE.tickets || 0;
+      if (SAVE.autoEquip == null) SAVE.autoEquip = true;
+      if (SAVE.autoDeploy == null) SAVE.autoDeploy = true;
+      if (SAVE.autoUlt == null) SAVE.autoUlt = true;
+      if (!SAVE.newChars || typeof SAVE.newChars !== 'object') SAVE.newChars = {};
+      if (!SAVE.stars || typeof SAVE.stars !== 'object') SAVE.stars = {};
+      if (!SAVE.seenChars || typeof SAVE.seenChars !== 'object') SAVE.seenChars = {};
+      if (SAVE.blessing == null) SAVE.blessing = 0;
+      // 이미 보유 중인 캐릭터는 도감 해금 상태로
+      for (const id in SAVE.roster) if (CH_BY_ID[id]) SAVE.seenChars[id] = 1;
+      // 구버전 저장 마이그레이션: 단일 무기 슬롯(SAVE.equip[cid] = uid) → { weapon: uid }
+      for (const cid in SAVE.equip) {
+        const v = SAVE.equip[cid];
+        if (v == null) { delete SAVE.equip[cid]; continue; }
+        if (typeof v !== 'object') SAVE.equip[cid] = { weapon: parseInt(v) };
+      }
+      // 구버전 장비: slot 없으면 weapon 으로 보정
+      for (const it of SAVE.inv) {
+        if (!it.slot) it.slot = 'weapon';
+        if (it.slot === 'weapon' && it.crit == null) it.crit = 0;
+        if (it.slot === 'armor' && it.hp == null) it.hp = 30 + (it.rarity || 0) * 20;
+        if (it.slot === 'accessory' && it.val == null) { it.stat = it.stat || 'crit'; it.val = 0.02 + (it.rarity || 0) * 0.01; }
+      }
     }
   } catch (e) { }
 }
@@ -97,7 +127,8 @@ const G = {
   awayGold: 0, bossFlash: 0,
   paused: false, stageBackup: null, charFromRoster: false,
   hitstop: 0, ultBanner: null, ultQueue: [], dim: 0, whiteFlash: 0,
-  rewardQueue: [], clearPopup: null, tactical: null, rewardFlash: 0
+  rewardQueue: [], clearPopup: null, tactical: null, rewardFlash: 0,
+  loot: [], zoomPulse: 0, zoom: 1
 };
 function msg(text, col, sub) { G.msg = { text, col: col || '#ffd76a', sub: sub || '' }; G.msgT = 2.8; }
 
@@ -223,6 +254,55 @@ function recruitCost() {
   const n = Object.keys(SAVE.roster).length;
   return Math.round(260 + n * 55 + SAVE.stage * 12);
 }
+/* ───────── ✨ 영혼 소환 (원클릭 랜덤 가챠) ───────── */
+const SUMMON_POOL = () => CHARS.filter(c => CH_BY_ID[c.id]);
+function summonCost(n) {
+  const base = recruitCost();
+  return n >= 10 ? Math.round(base * 8.4) : base;
+}
+function canSummon(n) { return SAVE.gold >= summonCost(n); }
+function rollSummonOne() {
+  const pool = SUMMON_POOL();
+  const c = pool[Math.floor(Math.random() * pool.length)];
+  const g = rollGrade();
+  const prev = gradeOf(c.id);
+  const res = { charId: c.id, grade: g, prev, dup: prev != null, upgraded: false, essence: 0, star: 0 };
+  SAVE.seenChars[c.id] = 1;
+  if (prev == null) {
+    SAVE.roster[c.id] = g;
+    SAVE.newChars[c.id] = 1;
+    res.star = 0;
+  } else if (g > prev) {
+    SAVE.roster[c.id] = g;
+    res.upgraded = true;
+    res.essence = 2 + Math.floor((g - prev) * 2);
+    SAVE.essence += res.essence;
+  } else {
+    // 중복 보상: 돌파(★) + 공명 정수
+    const st = Math.min(20, (SAVE.stars[c.id] || 0) + 1 + (prev >= 5 ? 1 : 0));
+    SAVE.stars[c.id] = st;
+    res.star = st;
+    res.essence = 3 + Math.floor(prev * 1.5);
+    SAVE.essence += res.essence;
+  }
+  return res;
+}
+function doSummon(n) {
+  const cnt = n >= 10 ? 10 : 1;
+  const cost = summonCost(cnt);
+  if (!canSummon(cnt)) { msg('골드 부족', '#ff9a9a', '필요 ' + cost + 'G'); SFX.deny(); return null; }
+  SAVE.gold -= cost;
+  SAVE.summons = (SAVE.summons || 0) + cnt;
+  const results = [];
+  for (let i = 0; i < cnt; i++) results.push(rollSummonOne());
+  // 자동 편성: 더 강한 캐릭터가 나오면 빈칸/최약체와 교체
+  for (const r of results) autoDeployChar(r.charId);
+  writeSave();
+  if (typeof refreshBattleTeam === 'function') refreshBattleTeam();
+  G.gacha = { results, t: 0, cost, n: cnt };
+  SFX.recruitReveal(results.some(r => r.grade >= 4));
+  return results;
+}
 function canRecruit() {
   return SAVE.gold >= recruitCost();
 }
@@ -251,7 +331,9 @@ function finishMeasure() {
   m.phase = 'reveal';
   m.t = 0;
   SAVE.roster[m.charId] = g;
-  if (SAVE.team.length < 8) SAVE.team.push(m.charId);
+  SAVE.newChars[m.charId] = 1;                     // NEW 배지 (상세창 열면 해제)
+  const dep = autoDeployChar(m.charId);            // 자동 편성: 빈칸 또는 최약체 교체
+  m.deployed = dep || null;
   writeSave();
   if (typeof refreshBattleTeam === 'function') refreshBattleTeam();
   SFX.recruitReveal && SFX.recruitReveal(g >= 4);
@@ -267,6 +349,7 @@ function releaseChar(charId) {
   const i = SAVE.team.indexOf(charId);
   if (i >= 0) SAVE.team.splice(i, 1);
   delete SAVE.equip[charId];
+  delete SAVE.newChars[charId];
   writeSave();
   SFX.release && SFX.release();
   msg('방출 완료', '#d38bff', '공명 정수 +' + essence + ' · ' + gold + 'G');
@@ -279,18 +362,139 @@ function gradeUp(charId, steps) {
 }
 
 /* ═════════ 유닛 생성 ═════════ */
-function equippedItem(charId) {
-  let uid = SAVE.equip[charId];
-  if (uid == null) return null;
-  const n = parseInt(uid);
-  return SAVE.inv.find(i => i.uid === n) || null;
+function equipSlotsOf(charId) {
+  let v = SAVE.equip[charId];
+  if (v == null) { v = {}; SAVE.equip[charId] = v; return v; }
+  if (typeof v !== 'object') { v = { weapon: parseInt(v) }; SAVE.equip[charId] = v; }
+  return v;
 }
-function equipWeaponFor(charId) {
-  const c = CH_BY_ID[charId];
-  const it = equippedItem(charId);
-  if (!it || !c) return 0;
-  const match = it.type === c.weapon;
-  return Math.round(it.atk * (match ? 1.25 : 0.85));
+function equippedItem(charId, slot) {
+  const e = SAVE.equip[charId];
+  if (e == null) return null;
+  let uid;
+  if (typeof e === 'object') uid = e[slot || 'weapon'];
+  else uid = (slot && slot !== 'weapon') ? null : e;
+  if (uid == null) return null;
+  return SAVE.inv.find(i => i.uid === parseInt(uid)) || null;
+}
+function equipWeaponFor(charId) { return effAtkFor(equippedItem(charId, 'weapon'), charId); }
+function equipBonus(charId) {
+  const out = { atk: 0, hp: 0, def: 0, crit: 0, spd: 0, mana: 0, drop: 0, sig: false, hpPct: 0 };
+  const w = equippedItem(charId, 'weapon');
+  if (w) {
+    out.atk = effAtkFor(w, charId);
+    out.crit += w.crit || 0;
+    if (w.starFor === charId) { out.sig = true; out.crit += 0.08; out.hpPct += 0.05; }
+  }
+  const ar = equippedItem(charId, 'armor');
+  if (ar) { out.hp += ar.hp || 0; out.def += ar.def || 0; out.crit += ar.crit || 0; }
+  const ac = equippedItem(charId, 'accessory');
+  if (ac) {
+    out.crit += ac.crit || 0;
+    if (ac.stat === 'spd') out.spd += ac.val || 0;
+    else if (ac.stat === 'mana') out.mana += ac.val || 0;
+    else if (ac.stat === 'crit') out.crit += ac.val || 0;
+    else if (ac.stat === 'drop') out.drop += ac.val || 0;
+  }
+  return out;
+}
+function charPower(charId) {
+  const c = CH_BY_ID[charId]; if (!c) return 0;
+  const g = gradeOf(charId);
+  const gm = g == null ? 0 : GRADES[g].mul;
+  const eb = equipBonus(charId);
+  const starN = Math.min(20, SAVE.stars[charId] || 0);
+  const starMul = 1 + 0.03 * starN;
+  return Math.round((c.hp * 0.35 + c.atk * 1.7 + eb.atk * 0.9 + eb.hp * 0.35) * gm * (isHealerChar(c) ? 1.08 : 1) * (SAVE.asc[charId] ? 1.15 : 1));
+}
+/* 자동 편성: 더 높은 등급/전투력 캐릭터 영입 시 빈칸 또는 최약체 교체 (힐러·탱커 균형 보호) */
+function autoDeployChar(charId) {
+  if (!SAVE.autoDeploy) return null;
+  const c = CH_BY_ID[charId]; if (!c) return null;
+  SAVE.team = (SAVE.team || []).filter(id => CH_BY_ID[id]);
+  if (SAVE.team.includes(charId)) return null;
+  if (SAVE.team.length < 8) { SAVE.team.push(charId); return 'fill'; }
+  const healerN = SAVE.team.filter(id => isHealerChar(CH_BY_ID[id])).length;
+  const tankN = SAVE.team.filter(id => CH_BY_ID[id] && CH_BY_ID[id].role === '탱커').length;
+  const newP = charPower(charId);
+  const newHeal = isHealerChar(c), newTank = c.role === '탱커';
+  let worstId = null, worstScore = 1e9;
+  for (const id of SAVE.team) {
+    const cd = CH_BY_ID[id]; if (!cd) continue;
+    let sc = charPower(id);
+    if (isHealerChar(cd) && healerN <= 1) sc *= 1.6;
+    if (cd.role === '탱커' && tankN <= 1) sc *= 1.5;
+    if (sc < worstScore) { worstScore = sc; worstId = id; }
+  }
+  if (!worstId) return null;
+  let swap = false;
+  if (newHeal && healerN === 0) swap = true;
+  else if (newTank && tankN === 0) swap = true;
+  else if (newP > worstScore) swap = true;
+  if (!swap) return null;
+  const i = SAVE.team.indexOf(worstId);
+  if (i >= 0) SAVE.team.splice(i, 1);
+  SAVE.team.push(charId);
+  return 'replace:' + worstId;
+}
+function autoDeployBest() {
+  if (!SAVE.autoDeploy) return 0;
+  let n = 0;
+  const owned = Object.keys(SAVE.roster).filter(id => CH_BY_ID[id]);
+  for (let pass = 0; pass < 10; pass++) {
+    const bench = owned.filter(id => !SAVE.team.includes(id)).sort((a, b2) => charPower(b2) - charPower(a));
+    if (!bench.length) break;
+    if (SAVE.team.length < 8) { SAVE.team.push(bench[0]); n++; continue; }
+    const weakest = SAVE.team.slice().sort((a, b2) => charPower(a) - charPower(b2))[0];
+    const lackHealer = !SAVE.team.some(id => isHealerChar(CH_BY_ID[id]));
+    if (charPower(bench[0]) > charPower(weakest) * 1.02 || (isHealerChar(CH_BY_ID[bench[0]]) && lackHealer)) {
+      const i = SAVE.team.indexOf(weakest);
+      SAVE.team.splice(i, 1); SAVE.team.push(bench[0]); n++;
+    } else break;
+  }
+  if (n) writeSave();
+  return n;
+}
+function isEquippedUid(uid) {
+  for (const cid in SAVE.equip) {
+    const e = SAVE.equip[cid];
+    if (e && typeof e === 'object') { if (parseInt(e.weapon) === uid || parseInt(e.armor) === uid || parseInt(e.accessory) === uid) return true; }
+    else if (parseInt(e) === uid) return true;
+  }
+  return false;
+}
+/* 자동 장착: 빈 슬롯이거나 기존 장비보다 실성능(전용 +25% · ★전용 +35% 반영)이 높으면 장착 */
+function autoEquipItem(it) {
+  if (!SAVE.autoEquip || !it) return null;
+  if (isEquippedUid(it.uid)) return null;
+  const slot = itemSlotOf(it);
+  let best = null, bestGain = 0;
+  for (const cid in SAVE.roster) {
+    if (CH_BY_ID[cid] == null) continue;
+    const cur = equippedItem(cid, slot);
+    const curP = cur ? effPowerFor(cur, cid) : 0;
+    const newP = effPowerFor(it, cid);
+    if (newP <= curP) continue;
+    let gain = newP - curP;
+    if (SAVE.team.includes(cid)) gain *= 1.15;
+    if (gain > bestGain) { bestGain = gain; best = cid; }
+  }
+  if (!best) return null;
+  const slots = equipSlotsOf(best);
+  slots[slot] = it.uid;
+  writeSave();
+  return { charId: best, slot };
+}
+function autoEquipBestAll() {
+  if (!SAVE.autoEquip) return 0;
+  let n = 0;
+  const items = SAVE.inv.slice().sort((a, b2) => itemPower(b2) - itemPower(a));
+  for (const it of items) {
+    if (isEquippedUid(it.uid)) continue;
+    const r = autoEquipItem(it);
+    if (r) n++;
+  }
+  return n;
 }
 
 function makeAllyUnit(charId, slotIndex, syn) {
@@ -299,13 +503,16 @@ function makeAllyUnit(charId, slotIndex, syn) {
   const asc = !!SAVE.asc[charId];
   const gm = gradeMul(charId);
   const buffs = SAVE.buffs || {};
-  const gear = equipWeaponFor(charId) * syn.gear * gm * (syn.hasSmith ? 1.08 : 1);
+  const eb = equipBonus(charId);
+  const starN = Math.min(20, SAVE.stars[charId] || 0);
+  const starMul = 1 + 0.03 * starN;
+  const gear = eb.atk * syn.gear * gm * (syn.hasSmith ? 1.08 : 1);
   const magicMul = c.range > 40 ? syn.magic : 1;
-  let maxHp = c.hp * syn.maxHp * gm * (asc ? 1.08 : 1) * (1 + 0.10 * (buffs.hp || 0));
-  let atk = (c.atk * gm + gear) * syn.atk * magicMul * (asc ? 1.1 : 1) * (1 + 0.08 * (buffs.atk || 0)) * (syn.hasBard ? 1.08 : 1);
-  let cdMul = 1 / (syn.atkSpeed * (asc && charId === 'hunter' ? 1.25 : 1));
-  let crit = 0.06 + syn.crit + 0.04 * (buffs.crit || 0);
-  let dmgTakenMul = (charId === 'guardian' ? 0.8 : 1) * (asc && charId === 'paladin' ? 0.88 : 1) * syn.dmgTaken * (syn.hasPaladin ? 0.95 : 1);
+  let maxHp = (c.hp * syn.maxHp * gm * (asc ? 1.08 : 1) * (1 + 0.10 * (buffs.hp || 0)) + eb.hp) * (1 + (eb.hpPct || 0)) * starMul;
+  let atk = (c.atk * gm + gear) * syn.atk * magicMul * (asc ? 1.1 : 1) * (1 + 0.08 * (buffs.atk || 0)) * (syn.hasBard ? 1.08 : 1) * (eb.sig ? 1.05 : 1) * starMul;
+  let cdMul = 1 / (syn.atkSpeed * (1 + eb.spd) * (asc && charId === 'hunter' ? 1.25 : 1));
+  let crit = 0.06 + syn.crit + 0.04 * (buffs.crit || 0) + eb.crit;
+  let dmgTakenMul = (charId === 'guardian' ? 0.8 : 1) * (asc && charId === 'paladin' ? 0.88 : 1) * syn.dmgTaken * (syn.hasPaladin ? 0.95 : 1) * (1 - Math.min(0.5, eb.def));
   let speed = c.speed * (c.range > 40 ? 0.8 : 1);
   let range = c.range;
   let lifesteal = 0;
@@ -344,8 +551,8 @@ function makeAllyUnit(charId, slotIndex, syn) {
     row: c.row, ranged: c.range > 40,
     hitFlash: 0, dead: false, deadT: 0, dir: 1, t: rand(0, 3), bob: rand(0, 6),
     slowT: 0, stunT: 0, castT: 0, atkAnim: 0, hurtT: 0,
-    mana: rand(0, 34), manaMax: 100, manaRate: rand(0.86, 1.14), skillCd: rand(1.0, 2.4), passiveT: rand(0.5, 2.5), hasteT: 0, guardT: 0, atkUpT: 0,
-    crit, dmgTakenMul, lifesteal,
+    mana: rand(0, 34), manaMax: 100, manaRate: rand(0.86, 1.14) * (1 + eb.mana), skillCd: rand(1.0, 2.4), passiveT: rand(0.5, 2.5), hasteT: 0, guardT: 0, atkUpT: 0,
+    crit, dmgTakenMul, lifesteal, dropBonus: eb.drop, sigTag: eb.sig,
     asc, size: 18, isBoss: false, syn
   };
 }
@@ -433,10 +640,10 @@ function slotPos(side, slotIndex, field, isBoss) {
   const col = isFront ? 0 : 1;
   const rowIdx = slotIndex % 4;
   let fx, fy;
-  if (side === 'ally') fx = col === 0 ? 0.34 : 0.20;
-  else fx = col === 0 ? 0.66 : 0.80;
+  if (side === 'ally') fx = col === 0 ? 0.33 : 0.16;
+  else fx = col === 0 ? 0.67 : 0.84;
   if (isBoss) { fx = 0.74; fy = 0.5; }
-  else fy = [0.26, 0.44, 0.62, 0.82][rowIdx];
+  else fy = (LAYOUT.rowYs || [0.2, 0.4, 0.6, 0.81])[rowIdx];
   return { x: field.x + field.w * fx, y: field.y + field.h * fy };
 }
 function placeUnit(u, slotIndex, field, isBoss) {
@@ -510,10 +717,17 @@ function fxDome(b, x, y, col, r, life, delay) { addFx(b, { kind: 'dome', x, y, c
 
 function healUnit(b, src, tgt, amount, col) {
   if (!tgt || tgt.dead) return 0;
+  if (tgt.hp >= tgt.maxHp - 0.5) return 0;          // 만피 아군에는 숫자·이펙트 남발하지 않음
   const h = Math.max(1, Math.round(amount));
+  const before = tgt.hp;
   tgt.hp = Math.min(tgt.maxHp, tgt.hp + h);
-  addText(b, tgt.x + rand(-2, 2), tgt.y - (tgt.size || 18) - 4, '+' + h, col || '#7cf07c', 1);
-  addFx(b, { kind: 'heal', x: tgt.x, y: tgt.y - 8, t: 0, life: 0.5 });
+  const gained = Math.max(1, Math.round(tgt.hp - before));
+  const c = col || '#7cf07c';
+  addText(b, tgt.x + rand(-2, 2), tgt.y - (tgt.size || 18) - 9, '+' + gained, c, 2);
+  addFx(b, { kind: 'heal', x: tgt.x, y: tgt.y - 8, t: 0, life: 0.6, col: c });
+  addFx(b, { kind: 'healPlus', x: tgt.x, y: tgt.y - 4, t: 0, life: 0.85, col: c, seed: Math.random() * 10 });
+  addFx(b, { kind: 'healPillar', x: tgt.x, y: tgt.y, t: 0, life: 0.6, col: c });
+  fxRing(b, tgt.x, tgt.y - 2, c, 3, 22, 0.45, 1.8);
   return h;
 }
 function summonUnit(b, side, key, x, y, atk, hp, dur) {
@@ -561,8 +775,11 @@ function updateBattle(dt) {
         u.mana = Math.min(u.manaMax, (u.mana || 0) + dt * MANA_RATE * (u.manaRate || 1));
         u.skillCd -= dt;
         if (u.mana >= u.manaMax) {
-          u.mana = 0;
-          castUlt(b, u);
+          // 궁극기 게이지 100% — 자동 ON이면 자동 발동, OFF면 플레이어 클릭 대기
+          if (SAVE.autoUlt && u.stunT <= 0) {
+            u.mana = 0;
+            castUlt(b, u);
+          } else if (u.ultWaitT == null) u.ultWaitT = 0;
         } else if (u.skillCd <= 0 && u.stunT <= 0) {
           u.skillCd = chdef.skill.cd + rand(0, 0.8);
           castSkill(b, u);
@@ -646,10 +863,15 @@ function updateBattle(dt) {
       }
     }
   }
-  // 투사체
+  // 투사체 (+ 잔상 트레일)
   for (const p of b.projectiles) {
     p.t += dt;
+    const px0 = p.x, py0 = p.y;
     p.x += p.vx * dt; p.y += p.vy * dt;
+    if (!p.trail) p.trail = [];
+    p.trail.push({ x: px0, y: py0, t: 0 });
+    if (p.trail.length > 7) p.trail.shift();
+    for (const q of p.trail) q.t += dt;
     const tgt = p.target;
     if (tgt && !tgt.dead) {
       const d = Math.hypot(tgt.x - p.x, tgt.y - p.y);
@@ -700,7 +922,8 @@ function shoot(b, u, target) {
     x: u.x + Math.cos(ang) * 6, y: u.y - u.size * 0.55 + Math.sin(ang) * 4,
     vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed,
     target, owner: u, kind, t: 0, dmg: u.atk, crit: Math.random() < (u.crit || 0.05),
-    splash
+    splash, ang, trail: [], spin: rand(0, 6),
+    col: kind === 'fire' ? '#ff8a3a' : kind === 'ice' ? '#8fe4ff' : kind === 'holy' ? '#ffe9a0' : kind === 'moon' ? '#cfe8ff' : kind === 'pumpkin' ? '#ff9a2a' : kind === 'dark' ? '#c07af0' : kind === 'gun' ? '#ffe27a' : '#e8dcc0'
   });
   SFX.shoot(kind);
 }
@@ -710,6 +933,10 @@ function onProjectileHit(b, p) {
   const dmg = Math.round(p.dmg * (p.crit ? 2 : 1) * rand(0.92, 1.08));
   dealDamage(b, p.owner, tgt, dmg, p.crit, 'ranged');
   onBasicHit(b, p.owner, tgt, dmg);
+  // 명중 스파크 · 파편
+  const col = p.col || '#ffe9a0';
+  addFx(b, { kind: 'hitSpark', x: tgt.x, y: tgt.y - 8, col, life: 0.3, t: 0, seed: Math.random() * 10, r: p.crit ? 16 : 11 });
+  if (p.kind === 'arrow' || p.kind === 'moon') SFX.arrowHit();
   if (p.kind === 'fire') {
     addFx(b, { kind: 'boom', x: tgt.x, y: tgt.y - 6, t: 0, life: 0.42, r: 26, col: '#ff7a2a' });
     SFX.boom(0.55);
@@ -721,11 +948,16 @@ function onProjectileHit(b, p) {
     }
   } else if (p.kind === 'ice') {
     tgt.slowT = 1.6;
-    addFx(b, { kind: 'ice', x: tgt.x, y: tgt.y - 6, t: 0, life: 0.45 });
+    addFx(b, { kind: 'ice', x: tgt.x, y: tgt.y - 6, t: 0, life: 0.5 });
+    addFx(b, { kind: 'sigil', x: tgt.x, y: tgt.y + 2, col: '#8fe4ff', life: 0.55, t: 0, r: 20 });
+    addFx(b, { kind: 'burst', x: tgt.x, y: tgt.y - 6, t: 0, life: 0.4, r: 15, col: '#d6f4ff', seed: Math.random() * 10 });
+    SFX.freeze();
   } else if (p.kind === 'holy') {
-    addFx(b, { kind: 'holy', x: tgt.x, y: tgt.y - 6, t: 0, life: 0.4, col: '#ffe9a0' });
+    addFx(b, { kind: 'holy', x: tgt.x, y: tgt.y - 6, t: 0, life: 0.45, col: '#ffe9a0' });
+    addFx(b, { kind: 'sigil', x: tgt.x, y: tgt.y + 2, col: '#ffe9a0', life: 0.5, t: 0, r: 18 });
   } else if (p.kind === 'dark') {
-    addFx(b, { kind: 'burst', x: tgt.x, y: tgt.y - 6, t: 0, life: 0.35, r: 12, col: '#b26bf0', seed: Math.random() * 10 });
+    addFx(b, { kind: 'burst', x: tgt.x, y: tgt.y - 6, t: 0, life: 0.4, r: 15, col: '#b26bf0', seed: Math.random() * 10 });
+    addFx(b, { kind: 'sigil', x: tgt.x, y: tgt.y + 2, col: '#b26bf0', life: 0.5, t: 0, r: 18, rune: true });
   } else if (p.kind === 'pumpkin') {
     addFx(b, { kind: 'boom', x: tgt.x, y: tgt.y - 6, t: 0, life: 0.36, r: 18, col: '#ff9a2a' });
     SFX.boom(0.4);
@@ -744,17 +976,29 @@ function onBasicHit(b, u, target, dmg) {
     if (Math.random() < chance) { target.stunT = Math.max(target.stunT || 0, 1.2); addText(b, target.x, target.y - target.size - 4, '홀림', '#ffb86a', 1); }
   }
 }
+const HEAL_KIT = {
+  saintess: { cd: 3.0, mul: 2.2, col: '#7cf07c' },
+  bard: { cd: 3.4, mul: 1.6, col: '#ffe9a0' },
+  valkyrie: { cd: 3.8, mul: 1.7, col: '#ffe27a' },
+  paladin: { cd: 4.2, mul: 1.5, col: '#ffe27a' }
+};
 function passiveTick(b, u, dt) {
   const c = u.charId; if (!c) return;
   u.passiveT = (u.passiveT || 0) + dt;
   const foes = foesOf(b, u);
   if (!foes.length) return;
   const allies = aliveOf(b, u.side);
-  if (c === 'saintess' && u.passiveT >= 3) {
-    u.passiveT = 0;
-    const hurt2 = allies.filter(a => a.hp < a.maxHp).sort((a, a2) => a.hp / a.maxHp - a2.hp / a2.maxHp)[0];
-    if (hurt2) { healUnit(b, u, hurt2, u.atk * 2.2, '#7cf07c'); SFX.heal(); }
-  } else if (c === 'clockwork' && u.passiveT >= 6) {
+  // 사제 · 힐러 계열: 주기적으로 체력 비율이 가장 낮은 아군 우선 회복
+  const kit = HEAL_KIT[c];
+  if (kit) {
+    if (u.passiveT >= kit.cd) {
+      u.passiveT = 0;
+      const hurt2 = allies.filter(a => a.hp < a.maxHp).sort((a, a2) => a.hp / a.maxHp - a2.hp / a2.maxHp)[0];
+      if (hurt2) { healUnit(b, u, hurt2, u.atk * kit.mul + hurt2.maxHp * 0.03, kit.col); SFX.heal(); }
+    }
+    return;
+  }
+  if (c === 'clockwork' && u.passiveT >= 6) {
     u.passiveT = 0;
     if (u.hp < u.maxHp) { healUnit(b, u, u, u.maxHp * 0.08, '#8ff7ff'); SFX.heal(); }
   } else if (c === 'siren' && u.passiveT >= 4) {
@@ -787,7 +1031,10 @@ function dealDamage(b, src, tgt, dmg, crit, kind) {
   addText(b, tgt.x + rand(-3, 3), tgt.y - (tgt.size || 18) * 1.1, val, crit ? '#ffe27a' : (tgt.side === 'ally' ? '#ff8a8a' : '#ffffff'), crit ? 2 : 1);
   addFx(b, { kind: 'impact', x: tgt.x, y: tgt.y - (tgt.size || 18) * 0.55, col: isMagic ? '#ffd6a8' : '#fff6e8', r: crit ? 13 : 8, life: crit ? 0.24 : 0.17, t: 0 });
   addFx(b, { kind: 'spark', x: tgt.x, y: tgt.y - (tgt.size || 18) * 0.55, col: crit ? '#ffe27a' : '#ffd9a0', n: crit ? 9 : 5, speed: crit ? 120 : 85, life: 0.3, t: 0, seed: Math.random() * 10 });
-  if (crit) { SFX.crit(); shake(1.5); } else SFX.hit(kind === 'boss' || kind === 'ult', isMagic);
+  if (crit) {
+    SFX.crit(); shake(1.5);
+    addFx(b, { kind: 'critRing', x: tgt.x, y: tgt.y - 8, col: '#ffe27a', life: 0.34, t: 0, r: 22 });
+  } else SFX.hit(kind === 'boss' || kind === 'ult', isMagic);
   hitstop(crit ? 0.03 : 0.012);
   if (src && src.lifesteal && src.side === 'ally') src.hp = Math.min(src.maxHp, src.hp + Math.round(val * src.lifesteal));
   gainMana(src, 2.2);
@@ -848,7 +1095,8 @@ function castSkill(b, u) {
     }
     case 'paladin':
       for (let i = 0; i < 2; i++) { const f = near[i % near.length]; hit(f, 1.35, false, 'magic'); if (f) fxPillar(b, f.x, f.y - 8, col, 8, 50, 0.4, i * 0.04); }
-      SFX.skill('heal'); break;
+      if (lowest) healUnit(b, u, lowest, u.atk * 1.3 + lowest.maxHp * 0.04, '#ffe27a');
+      SFX.skill('heal'); SFX.heal(); break;
     case 'smith': {
       let any = false;
       for (const f of foes) if (Math.hypot(f.x - u.x, f.y - u.y) < 38) { hit(f, 1.3, false, 'melee'); any = true; }
@@ -879,8 +1127,14 @@ function castSkill(b, u) {
       const t0 = near[0]; hit(t0, 1.35, false, 'ranged'); splash(t0.x, t0.y, 34, 0.5, t0);
       if (t0 && !t0.isBoss) t0.slowT = Math.max(t0.slowT || 0, 1.0);
       const ang = Math.atan2(t0.y - u.y, t0.x - u.x);
+      // 부채꼴 멀티샷 3발 + 관통 달빛 화살
+      for (let k = -1; k <= 1; k++) {
+        const a2 = ang + k * 0.24;
+        addFx(b, { kind: 'moonArrow', x0: u.x, y0: u.y - 10, x1: u.x + Math.cos(a2) * 96, y1: u.y - 10 + Math.sin(a2) * 96, col: '#bfe8ff', life: 0.36, t: 0, delay: 0.03 * (k + 1) });
+      }
+      addFx(b, { kind: 'pierce', x0: u.x, y0: u.y - 10, x1: t0.x + Math.cos(ang) * 24, y1: t0.y - 10 + Math.sin(ang) * 24, col: '#e8f6ff', life: 0.38, t: 0 });
       fxBigSlash(b, t0.x, t0.y - 8, ang, 34, '#bfe8ff', 0.45, 0.3, 0, 0);
-      SFX.shoot('moon'); break;
+      SFX.shoot('moon'); SFX.skill('magic'); break;
     }
     case 'saintess':
       if (lowest) { healUnit(b, u, lowest, u.atk * 3.2, '#7cf07c'); fxRing(b, lowest.x, lowest.y - 6, '#7cf07c', 4, 24, 0.4, 2); }
@@ -890,7 +1144,8 @@ function castSkill(b, u) {
       SFX.slash(1.3); SFX.skill('slash'); break;
     case 'valkyrie': {
       for (let i = 0; i < 2; i++) { const f = near[i % near.length]; hit(f, 1.3, false, 'melee'); if (f) fxBigSlash(b, f.x, f.y - 8, Math.atan2(f.y - u.y, f.x - u.x), 26, '#e8f0ff', 0.5, 0.3, 0, 0); }
-      SFX.slash(0.85); SFX.skill('slash'); break;
+      if (lowest) healUnit(b, u, lowest, u.atk * 1.25 + lowest.maxHp * 0.04, '#ffe27a');
+      SFX.slash(0.85); SFX.skill('slash'); SFX.heal(); break;
     }
     case 'siren': {
       const t0 = near[0]; hit(t0, 0.9, false, 'magic'); t0.stunT = Math.max(t0.stunT || 0, 1.6);
@@ -954,11 +1209,60 @@ function castSkill(b, u) {
   gainMana(u, 5);
 }
 
+/* ═════════ 플레이어 직접 발동 궁극기 ═════════ */
+function fireUlt(charId) {
+  const b = G.battle;
+  if (!b || b.over) return false;
+  const u = b.units.find(x => x.side === 'ally' && x.charId === charId && !x.dead);
+  if (!u) return false;
+  if ((u.mana || 0) < (u.manaMax || 100)) { msg('게이지 충전 중', '#9fd0ff', Math.round((u.mana || 0)) + '% — 공격·피격으로 차오릅니다'); SFX.deny(); return false; }
+  if (u.stunT > 0) { SFX.deny(); return false; }
+  u.mana = 0;
+  castUlt(b, u);
+  return true;
+}
+
 /* ═════════ 궁극기 (마나 100% 발동) ═════════ */
 function showUltBanner(u, c, col) {
-  const bn = { charName: u.baseName || c.name, skill: c.ult.name, col, side: u.side, asc: !!u.asc, t: 0, dur: 1.35 };
+  const role = (typeof cutinRoleOf === 'function') ? cutinRoleOf(c) : 'warrior';
+  const bn = { charId: u.charId, charName: u.baseName || c.name, skill: c.ult.name, col, side: u.side, asc: !!u.asc, role, t: 0, dur: 1.35 };
   if (G.ultBanner && G.ultBanner.t < 0.45) { G.ultQueue.push(bn); if (G.ultQueue.length > 3) G.ultQueue.shift(); }
   else G.ultBanner = bn;
+}
+/* 역할별 궁극기 전장 연출: 회오리 검기 · X 참격 · 화살 세례 · 운석/번개 · 성광 힐 */
+function spawnUltRoleFx(b, u, c, col) {
+  const role = (typeof cutinRoleOf === 'function') ? cutinRoleOf(c) : 'warrior';
+  const foes = foesOf(b, u);
+  const cxE = foes.length ? foes.reduce((s2, f) => s2 + f.x, 0) / foes.length : u.x + 60;
+  const cyE = foes.length ? foes.reduce((s2, f) => s2 + f.y, 0) / foes.length : u.y;
+  if (role === 'mage') {
+    // 5각 마법진 + 운석 + 번개 기둥
+    addFx(b, { kind: 'sigil', x: cxE, y: cyE + 6, col, life: 1.0, t: 0, r: 62, big: true });
+    for (let i = 0; i < 5; i++) {
+      const a2 = i * Math.PI * 2 / 5 + rand(-0.2, 0.2);
+      const tx = cxE + Math.cos(a2) * rand(18, 54), ty = cyE + Math.sin(a2) * rand(10, 34);
+      addFx(b, { kind: 'falling', shape: 'meteor', x: tx, y: ty, col, r: 11, life: 0.7, delay: 0.06 * i, t: 0 });
+      addFx(b, { kind: 'bolt', x: tx, y: ty, col, life: 0.34, delay: 0.1 + 0.05 * i, t: 0 });
+    }
+  } else if (role === 'archer') {
+    // 화면을 가로지르는 관통 화살 세례
+    for (let i = 0; i < 7; i++) {
+      const y0 = LAYOUT.field.y + LAYOUT.field.h * (0.18 + i * 0.1);
+      addFx(b, { kind: 'pierce', x0: LAYOUT.field.x + LAYOUT.field.w * 0.98, y0, x1: LAYOUT.field.x + 6, y1: y0 + rand(-10, 10), col, life: 0.3, delay: 0.04 * i, t: 0 });
+    }
+  } else if (role === 'assassin') {
+    // 좌우 엇갈린 X자 참격
+    addFx(b, { kind: 'xcross', x: cxE, y: cyE - 8, col, life: 0.55, t: 0, r: 70 });
+  } else if (role === 'healer') {
+    for (const a2 of aliveOf(b, u.side)) {
+      addFx(b, { kind: 'healPillar', x: a2.x, y: a2.y, col, life: 0.9, t: 0 });
+      addFx(b, { kind: 'dome', x: a2.x, y: a2.y - 6, r: 22, col, life: 0.9, t: 0 });
+    }
+  } else {
+    // 근접/탱커: 거대 회오리 검기 + 대지 균열
+    addFx(b, { kind: 'whirl', x: u.x + (cxE - u.x) * 0.55, y: (u.y + cyE) / 2 - 6, col, life: 0.85, t: 0, r: 62 });
+    addFx(b, { kind: 'quake', x: u.x + (cxE - u.x) * 0.5, y: u.y + 6, col, life: 0.6, t: 0, r: 46 });
+  }
 }
 function bossSkill(b, u) {
   const col = u.color || '#ff7a5a';
@@ -983,7 +1287,10 @@ function castUlt(b, u) {
   showUltBanner(u, c, col);
   G.dim = Math.max(G.dim || 0, 0.62);
   G.whiteFlash = Math.max(G.whiteFlash || 0, 0.55);
+  G.zoomPulse = 1; G.ultFocus = { x: u.x, y: u.y, col, t: 0 };
   hitstop(0.085); shake(8.5);
+  addFx(b, { kind: 'ultAura', x: u.x, y: u.y, col, life: 1.15, t: 0 });
+  spawnUltRoleFx(b, u, c, col);
   u.castT = 0.55; u.atkAnim = 0.3; u.swing = 0.26;
   SFX.ultCharge(); SFX.ultImpact(fxk);
   const cxE = foes.reduce((s, f) => s + f.x, 0) / foes.length;
@@ -1307,9 +1614,12 @@ function checkAscend(charId, trigger) {
 }
 
 /* ═════════ 장비 조작 ═════════ */
-function equipTo(charId, uid) {
-  if (uid == null) { delete SAVE.equip[charId]; writeSave(); return; }
-  SAVE.equip[charId] = uid;
+function equipTo(charId, uid, slot) {
+  const slots = equipSlotsOf(charId);
+  const it = uid == null ? null : SAVE.inv.find(i => i.uid === parseInt(uid));
+  const sl = slot || (it ? itemSlotOf(it) : 'weapon');
+  if (uid == null) delete slots[sl];
+  else { slots[sl] = parseInt(uid); if (it) it.isNew = false; }
   writeSave();
 }
 function sellItem(uid) {
@@ -1319,34 +1629,89 @@ function sellItem(uid) {
   const price = itemPrice(it);
   SAVE.gold += price;
   SAVE.inv.splice(idx, 1);
-  for (const cid in SAVE.equip) if (parseInt(SAVE.equip[cid]) === uid) delete SAVE.equip[cid];
+  for (const cid in SAVE.equip) {
+    const e = SAVE.equip[cid];
+    if (e && typeof e === 'object') { for (const k in e) if (parseInt(e[k]) === uid) delete e[k]; }
+    else if (parseInt(e) === uid) delete SAVE.equip[cid];
+  }
   writeSave();
   return price;
 }
+/* 등급별 합성 성공 확률 (일반→고급 90% … 전설→신화 18%) + 연성 축복(+5%/스택) */
+const FUSE_RATE = [0.90, 0.75, 0.55, 0.35, 0.18];
+function fuseRate(rar) {
+  let p = FUSE_RATE[clamp(rar, 0, 4)];
+  p += 0.05 * (SAVE.blessing || 0);
+  if (SAVE.asc.smith) p += 0.04;
+  if (SAVE.team.includes('smith')) p += 0.03;
+  return Math.min(0.97, p);
+}
 function fuseGreatChance() {
-  let p = 0.22 + (SAVE.asc.smith ? 0.1 : 0);
-  if (SAVE.team.includes('smith')) p += 0.05;
-  return Math.min(0.85, p);
+  let p = 0.12 + (SAVE.asc.smith ? 0.06 : 0);
+  if (SAVE.team.includes('smith')) p += 0.03;
+  return Math.min(0.4, p);
 }
 function doFuse(uidA, uidB) {
   const a = SAVE.inv.find(i => i.uid === uidA), b2 = SAVE.inv.find(i => i.uid === uidB);
-  if (!a || !b2 || a.rarity !== b2.rarity || a.rarity >= 5) return null;
-  const great = Math.random() < fuseGreatChance();
-  const rar = Math.min(5, a.rarity + (great ? 2 : 1));
-  const src = a.atk > b2.atk ? a : b2;
-  const it = makeItem(rar, { type: src.type });
-  it.atk = Math.round(src.atk * 1.45 + rar * 4);
-  SAVE.inv = SAVE.inv.filter(i => i.uid !== uidA && i.uid !== uidB);
-  for (const cid in SAVE.equip) {
-    const v = parseInt(SAVE.equip[cid]);
-    if (v === uidA || v === uidB) delete SAVE.equip[cid];
+  if (!a || !b2 || a.uid === b2.uid || a.rarity !== b2.rarity || a.rarity >= 5) return null;
+  const rar = a.rarity;
+  const rate = fuseRate(rar);
+  const greatP = fuseGreatChance();
+  const roll = Math.random();
+  const src = a.atk != null && (b2.atk == null || a.atk >= b2.atk) ? a : b2;
+  const eaten = src === a ? b2 : a;
+  const removeUid = (uid) => {
+    SAVE.inv = SAVE.inv.filter(i => i.uid !== uid);
+    for (const cid in SAVE.equip) {
+      const e = SAVE.equip[cid];
+      if (e && typeof e === 'object') { for (const k in e) if (parseInt(e[k]) === uid) delete e[k]; }
+      else if (parseInt(e) === uid) delete SAVE.equip[cid];
+    }
+  };
+  if (roll < greatP) {
+    // ── 대성공: 2단계 점프 + 전용 무기 변환 기회 ──
+    removeUid(a.uid); removeUid(b2.uid);
+    const newRar = Math.min(5, rar + 2);
+    let it;
+    if (Math.random() < 0.45) {
+      const owners = Object.keys(SAVE.roster).filter(id => CH_BY_ID[id] && CH_BY_ID[id].weapon === src.type);
+      const poolIds = owners.length ? owners : Object.keys(SAVE.roster).filter(id => CH_BY_ID[id]);
+      const pickId = poolIds.length ? poolIds[Math.floor(Math.random() * poolIds.length)] : CHARS[0].id;
+      it = makeSigWeapon(pickId, Math.max(4, newRar));
+    } else {
+      it = makeItem(newRar, { type: src.type, slot: itemSlotOf(src) });
+      if (it.atk != null) it.atk = Math.round(src.atk * 1.6 + newRar * 5);
+      if (it.hp != null) it.hp = Math.round((src.hp || 40) * 1.55 + newRar * 8);
+      if (it.val != null) it.val = Math.round((src.val || 0.04) * 1.5 * 100) / 100;
+    }
+    SAVE.inv.push(it);
+    SAVE.fusions++; SAVE.blessing = 0;
+    writeSave();
+    SFX.fuse(true); SFX.sigDrop();
+    checkAscend('smith', 'fuse');
+    return { item: it, great: true, fail: false };
   }
-  SAVE.inv.push(it);
-  SAVE.fusions++;
+  if (roll < greatP + (rate - greatP)) {
+    // ── 성공: 한 단계 상승 ──
+    removeUid(a.uid); removeUid(b2.uid);
+    const newRar = Math.min(5, rar + 1);
+    const it = makeItem(newRar, { type: src.type, slot: itemSlotOf(src) });
+    if (it.atk != null) it.atk = Math.round(src.atk * 1.45 + newRar * 4);
+    if (it.hp != null) it.hp = Math.round((src.hp || 40) * 1.42 + newRar * 7);
+    if (it.val != null) it.val = Math.round((src.val || 0.04) * 1.35 * 100) / 100;
+    SAVE.inv.push(it);
+    SAVE.fusions++; SAVE.blessing = 0;
+    writeSave();
+    SFX.fuse(false);
+    checkAscend('smith', 'fuse');
+    return { item: it, great: false, fail: false };
+  }
+  // ── 실패: 재료 1개만 소실 + 연성 축복 +1 (다음 합성 +5%) ──
+  removeUid(eaten.uid);
+  SAVE.blessing = Math.min(10, (SAVE.blessing || 0) + 1);
   writeSave();
-  SFX.fuse(great);
-  checkAscend('smith', 'fuse');
-  return { item: it, great };
+  SFX.deny(); SFX.fuseFail && SFX.fuseFail();
+  return { item: null, great: false, fail: true, keep: src, blessing: SAVE.blessing };
 }
 
 /* ═════════ 방치 보상 ═════════ */
@@ -1365,7 +1730,68 @@ function applyOffline() {
 }
 
 
-/* ═════════ 스테이지 클리어 보상 · 전술 선택 카드 ═════════ */
+/* ═════════ 바닥 드롭 파밍 연출 (디아블로식) ═════════ */
+function lootTargetPos(kind) {
+  if (kind === 'gold') return { x: V.w - 52, y: 6 };
+  if (kind === 'essence') return { x: V.w - 78, y: 6 };
+  if (kind === 'ticket') return { x: V.w - 104, y: 6 };
+  return { x: V.w - 130, y: 6 };
+}
+function spawnLoot(kind, data, x, y, opt) {
+  opt = opt || {};
+  const f = LAYOUT.field;
+  const it = data && data.item;
+  const rarity = it ? it.rarity : (opt.rarity || 0);
+  const col = kind === 'gold' ? '#ffd76a' : kind === 'essence' ? '#b26bf0' : kind === 'ticket' ? '#ffe27a' : (it ? RAR[it.rarity].col : '#ffffff');
+  G.loot.push({
+    kind, data: data || {}, item: it || null,
+    x: clamp(x, f.x + 12, f.x + f.w - 12), y: clamp(y, f.y + 16, f.y + f.h - 6),
+    t: 0, hold: opt.hold == null ? 1.05 + Math.random() * 0.55 : opt.hold,
+    col, rarity, beam: rarity >= 2 || !!opt.beam, sig: !!(it && it.starFor),
+    seed: Math.random() * 10, spin: rand(-1.6, 1.6), vx: rand(-7, 7), done: false, absorbed: false
+  });
+  if (G.loot.length > 26) G.loot.shift();
+}
+function updateLoot(dt) {
+  for (const l of G.loot) {
+    l.t += dt;
+    if (l.t < 0.42) { l.x += l.vx * dt * (1 - l.t / 0.5); }        // 통통 튀는 초기 이동
+    if (!l.absorbed && l.t > l.hold) {
+      l.absorbed = true; l.absorbT = 0; l.sx = l.x; l.sy = l.y;
+      const tp = lootTargetPos(l.kind); l.tx = tp.x; l.ty = tp.y;
+      // 흡수되는 순간 실제 지급
+      if (l.kind === 'gold') { SAVE.gold += l.data.amount || 0; G.toast.push({ text: '+' + (l.data.amount || 0) + 'G', col: '#ffd76a', t: 0 }); }
+      else if (l.kind === 'essence') { SAVE.essence = (SAVE.essence || 0) + (l.data.amount || 0); G.toast.push({ text: '공명 정수 +' + (l.data.amount || 0), col: '#d38bff', t: 0 }); }
+      else if (l.kind === 'ticket') { SAVE.tickets = (SAVE.tickets || 0) + (l.data.amount || 0); G.toast.push({ text: '영입권 +' + (l.data.amount || 0), col: '#ffd76a', t: 0 }); }
+      else if (l.kind === 'item' && l.item) {
+        SAVE.inv.push(l.item);
+        if (SAVE.inv.length > 44) {
+          let worst = 0;
+          for (let i = 1; i < SAVE.inv.length; i++) if (itemPower(SAVE.inv[i]) < itemPower(SAVE.inv[worst])) worst = i;
+          if (SAVE.inv[worst] !== l.item) { const sold = SAVE.inv.splice(worst, 1)[0]; SAVE.gold += itemPrice(sold); }
+        }
+        const eq = autoEquipItem(l.item);
+        const nm = (l.item.starFor ? '★' : '') + l.item.name;
+        msg('획득! ' + nm, RAR[l.item.rarity].col, eq ? ('자동 장착 · ' + (CH_BY_ID[eq.charId] ? CH_BY_ID[eq.charId].name : '')) : itemStatText(l.item));
+        if (l.sig) SFX.sigDrop(); else SFX.weapon(l.item.rarity);
+      }
+      writeSave();
+    }
+    if (l.absorbed) {
+      l.absorbT += dt;
+      const k = Math.min(1, l.absorbT / 0.34);
+      const e = k * k;
+      l.x = lerp(l.sx, l.tx, e);
+      l.y = lerp(l.sy, l.ty, e) - Math.sin(k * Math.PI) * 16;
+      if (k >= 1) l.done = true;
+    }
+  }
+  G.loot = G.loot.filter(l => !l.done);
+  if (L.inLoot !== true) L.inLoot = true;
+}
+const L = { inLoot: false };
+
+/* ═════════ 스테이지 클리어 보상 (전부 바닥 드롭으로) ═════════ */
 function rollChestItem(stage, isBoss, minRar) {
   let r = Math.random() + stage * 0.008 + (isBoss ? 0.45 : 0);
   let rar = 0;
@@ -1384,102 +1810,44 @@ function addItemToBag(it) {
   }
   return it;
 }
-const BUFF_DEFS = {
-  atk: { name: '공격력 +8%', col: '#ff8a6a' },
-  hp: { name: '최대 체력 +10%', col: '#7cf07c' },
-  spd: { name: '공격 속도 +6%', col: '#8fd0ff' },
-  crit: { name: '치명타 +4%', col: '#ffe27a' }
-};
-function makeTacticalChoices(stage, isBoss) {
-  const keys = Object.keys(BUFF_DEFS);
-  const bk = keys[stage % keys.length];
-  return [
-    { kind: 'chest', name: '희귀 장비 상자', desc: (isBoss ? '영웅 이상' : '희귀 이상') + ' 장비 1개 확정', col: '#4f9dff', minRar: isBoss ? 3 : 2, tag: '장비' },
-    { kind: 'ticket', name: '영웅 영입권', desc: '영혼 공명 영입 1회 무료', col: '#ffd76a', tag: '영입' },
-    { kind: 'buff', key: bk, name: '전투 버프 · ' + BUFF_DEFS[bk].name, desc: '아군 전체 ' + BUFF_DEFS[bk].name + ' (누적 적용)', col: BUFF_DEFS[bk].col, tag: '버프' }
-  ];
+function rollChestItem(stage, isBoss, minRar) {
+  let r = Math.random() + stage * 0.008 + (isBoss ? 0.45 : 0);
+  let rar = 0;
+  if (r > 1.42) rar = 5; else if (r > 1.2) rar = 4; else if (r > 0.98) rar = 3; else if (r > 0.72) rar = 2; else if (r > 0.42) rar = 1;
+  if (minRar != null && rar < minRar) rar = minRar;
+  rar = Math.min(5, rar);
+  // ★전용 무기: 낮은 확률 (보스 8% / 일반 4%)
+  const sigChance = isBoss ? 0.08 : SIG_CHANCE;
+  if (Math.random() < sigChance) {
+    const owned = Object.keys(SAVE.roster).filter(id => CH_BY_ID[id]);
+    const pool = owned.length ? owned : SIG_WEAPONS ? Object.keys(SIG_WEAPONS) : [];
+    const cid = pool[Math.floor(Math.random() * pool.length)];
+    const it = makeSigWeapon(cid, Math.max(4, rar));
+    if (it) return it;
+  }
+  return makeItem(rar);
 }
 function grantStageRewards(info) {
   if (!info) return;
   const stage = info.stage, isBoss = !!info.isBoss;
-  const rewards = [];
+  const f = LAYOUT.field;
+  const rx = () => f.x + f.w * rand(0.55, 0.86);
+  const ry = () => f.y + f.h * rand(0.2, 0.86);
   // 1) 클리어 골드
   const gold = Math.round((info.gold || 6) * 2.4 + stage * 4);
-  SAVE.gold += gold; SAVE.totalGold += gold;
-  rewards.push({ kind: 'gold', amount: gold });
-  // 2) 장비 상자 (매 스테이지 확정)
-  const chestItem = addItemToBag(rollChestItem(stage, isBoss));
-  rewards.push({ kind: 'chest', item: chestItem });
+  spawnLoot('gold', { amount: gold }, rx(), ry(), { hold: 0.75 });
+  // 2) 장비 (보스 2개 / 일반 1개)
+  const n = isBoss ? 2 : 1;
+  for (let i = 0; i < n; i++) {
+    const it = rollChestItem(stage, isBoss);
+    spawnLoot('item', { item: it }, rx(), ry(), { hold: 0.95 + i * 0.25 });
+  }
   // 3) 영웅 영입권 (보스·3스테이지마다 확정 + 일반 22%)
-  if (isBoss || stage % 3 === 0 || Math.random() < 0.22) {
-    SAVE.tickets = (SAVE.tickets || 0) + 1;
-    rewards.push({ kind: 'ticket', amount: 1 });
-  }
+  if (isBoss || stage % 3 === 0 || Math.random() < 0.22) spawnLoot('ticket', { amount: 1 }, rx(), ry(), { hold: 1.0 });
   // 4) 공명 정수 (보스 확정 / 일반 65%)
-  if (isBoss || Math.random() < 0.65) {
-    const n = 2 + Math.floor(stage / 4) + randi(0, 2);
-    SAVE.essence = (SAVE.essence || 0) + n;
-    rewards.push({ kind: 'essence', amount: n });
-  }
+  if (isBoss || Math.random() < 0.65) spawnLoot('essence', { amount: 2 + Math.floor(stage / 4) + randi(0, 2) }, rx(), ry(), { hold: 0.85 });
   writeSave();
-  G.rewardQueue.push({ kind: 'clear', data: { stage, isBoss, rewards } });
-  // 5) 3~5스테이지마다 전술 보상 선택 카드 (3의 배수 또는 보스 스테이지)
-  if (stage % 3 === 0 || isBoss) {
-    SAVE.tacticalCount = (SAVE.tacticalCount || 0) + 1;
-    G.rewardQueue.push({ kind: 'tactical', data: { stage, isBoss, choices: makeTacticalChoices(stage, isBoss), t: 0, chosen: -1 } });
-    writeSave();
-  }
-  if (G.rewardQueue.length > 14) {
-    // 방치로 쌓인 보상이 너무 많으면 오래된 것부터 자동 처리
-    while (G.rewardQueue.length > 14) {
-      const q = G.rewardQueue.shift();
-      if (q.kind === 'tactical') applyTacticalChoice(q.data.choices[0], true);
-    }
-  }
-}
-function applyTacticalChoice(choice, silent) {
-  let res = null;
-  if (choice.kind === 'chest') {
-    const it = addItemToBag(rollChestItem(Math.max(1, G.stage || 1), false, choice.minRar));
-    res = { text: it.name, col: RAR[it.rarity].col, item: it };
-  } else if (choice.kind === 'ticket') {
-    SAVE.tickets = (SAVE.tickets || 0) + 1;
-    res = { text: '영웅 영입권 +1', col: '#ffd76a' };
-  } else if (choice.kind === 'buff') {
-    SAVE.buffs[choice.key] = (SAVE.buffs[choice.key] || 0) + 1;
-    res = { text: '전투 버프 · ' + BUFF_DEFS[choice.key].name, col: BUFF_DEFS[choice.key].col };
-  }
-  writeSave();
-  if (typeof refreshBattleTeam === 'function') refreshBattleTeam();
-  if (!silent && res) {
-    G.toast.push({ text: '전술 보상: ' + res.text, col: res.col, t: 0 });
-    G.rewardFlash = 0.6;
-  }
-  return res;
 }
 function updateRewards(dt) {
-  if (G.clearPopup) {
-    G.clearPopup.t += dt;
-    if (G.clearPopup.t > G.clearPopup.life) G.clearPopup = null;
-  }
-  if (G.tactical) {
-    const tc = G.tactical;
-    tc.t += dt;
-    if (SAVE.autoReward && tc.t > 1.15 && tc.chosen < 0) {
-      applyTacticalChoice(tc.choices[0], false);
-      if (typeof SFX !== 'undefined' && SFX.cardPick) SFX.cardPick();
-      G.tactical = null;
-    }
-  }
-  const canShow = G.screen === 'battle' && !G.rosterOpen && !G.recruitChar && !G.measure && !G.clearPopup && !G.tactical;
-  if (canShow && G.rewardQueue.length) {
-    const q = G.rewardQueue.shift();
-    if (q.kind === 'clear') {
-      G.clearPopup = { stage: q.data.stage, isBoss: q.data.isBoss, rewards: q.data.rewards, t: 0, life: 2.9 };
-      if (typeof SFX !== 'undefined' && SFX.chest) SFX.chest(q.data.isBoss ? 4 : 2);
-    } else if (q.kind === 'tactical') {
-      G.tactical = q.data;
-      if (typeof SFX !== 'undefined' && SFX.sparkle) SFX.sparkle();
-    }
-  }
+  updateLoot(dt);
 }

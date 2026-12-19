@@ -414,22 +414,207 @@ const BOSSES = [
   { id: 'lavaLord', name: '용암 군주', sprite: 'lavaLord', hp: 5600, atk: 66, range: 26, cd: 1.25, speed: 18, color: '#ff7a2a', title: '심연의 화신' }
 ];
 
-/* ── 장비 ── */
+/* ── 장비 (무기 · 방어구 · 장신구 3슬롯 + 30종 ★전용 무기) ── */
 let UID = 1;
-function makeItem(rarity, opts) {
-  opts = opts || {};
-  const type = opts.type || WKEYS[Math.floor(Math.random() * WKEYS.length)];
-  const awaken = Math.random() < (0.08 + rarity * 0.06);
-  const atk = Math.round((6 + rarity * 9) * (0.85 + Math.random() * 0.3) + (awaken ? 5 + rarity * 2 : 0));
-  const prefix = awaken ? PREFIX[Math.floor(Math.random() * PREFIX.length)] : null;
-  const tierName = ['낡은', '단단한', '빛나는', '고대의', '왕실', '신화의'][rarity];
+const ARMOR_TYPES = {
+  plate: { name: '판금 갑옷' }, leather: { name: '가죽 갑옷' }, robe: { name: '마법 로브' }
+};
+const ARMOR_KEYS = Object.keys(ARMOR_TYPES);
+const ACC_TYPES = { ring: { name: '반지' }, amulet: { name: '목걸이' }, charm: { name: '부적' }, idol: { name: '구슬' } };
+const ACC_ICONS = Object.keys(ACC_TYPES);
+const ACC_STATS = {
+  spd: { name: '공속', w: 1.0 },
+  mana: { name: '마나', w: 0.72 },
+  crit: { name: '치명', w: 1.0 },
+  drop: { name: '드롭', w: 0.8 }
+};
+const ACC_KEYS = Object.keys(ACC_STATS);
+const SLOT_NAME = { weapon: '무기', armor: '방어구', accessory: '장신구' };
+
+/* 30종 캐릭터별 ★전용 무기 (낮은 확률 드롭 · 장착 시 +35% + 특수효과) */
+const SIG_WEAPONS = {
+  wanderer: '진홍의 블러드엣지',
+  dragonKnight: '용린창 · 드래곤브레스',
+  twinBlade: '쌍월의 은단 · 루나엣지',
+  desertAssassin: '모래폭풍 쌍곡도 · 사하라',
+  bard: '별의 서사시 · 아스트랄 리라',
+  dragonborn: '용왕의 대검 · 이그니스',
+  pirateCaptain: '해골왕의 약탈 도끼 · 데드타이드',
+  guardian: '철벽의 성채검 · 이지스',
+  paladin: '심판의 황금검 · 오러솔',
+  smith: '천상의 대장간 망치 · 볼칸',
+  stoneGolem: '대지의 심장 · 골렘해머',
+  abyssWarden: '심연의 대검 · 아비소스',
+  clockwork: '영원의 태엽 망치 · 크로노스',
+  moonElf: '은빛 달의 장궁 · 셀레네',
+  saintess: '성역의 빛 · 루미너스 성배',
+  blossomDancer: '만개 벚꽃 단검 · 하나미',
+  valkyrie: '별빛 창 · 발키리언',
+  siren: '심해의 세이렌 오브 · 아발론',
+  catRogue: '고양이발톱 쌍단검 · 냥냥',
+  babyDragon: '아기용의 불꽃 오브 · 스파키',
+  pumpkinFairy: '잭오랜턴 호박지팡이 · 할로윈',
+  gumiho: '구미호의 여우불 · 미호',
+  shadowNinja: '그림자 쌍단 · 암영',
+  bloodAssassin: '핏빛 쌍단검 · 크림슨',
+  steampunkGunner: '증기기관 리볼버 · 기어스',
+  pyromancer: '화염폭풍 지팡이 · 인페르노',
+  frostQueen: '빙결여왕의 홀 · 글라시에',
+  necromancer: '종말의 영혼수확 · 모르스',
+  vampireCount: '혈월의 오브 · 크림슨문',
+  fallenAngel: '타락의 심판검 · 루시퍼'
+};
+const SIG_CHANCE = 0.05;          // 일반 상자·드롭 ★전용 등장 확률 (보스/대성공은 8%)
+
+/* 등급·직업에 걸맞은 장비 이름 (0 일반 → 5 신화) */
+const NAME_ADJ = {
+  weapon: [
+    ['녹슨', '무딘', '이빨 빠진', '금 간', '닳아빠진'],
+    ['단단한', '벼려낸', '숙련된', '보강한', '훈련용'],
+    ['정예 기사의', '은빛 사냥꾼의', '용병단의', '왕국 근위의', '푸른 서약의'],
+    ['룬이 새겨진', '붉은 성전의', '심록 수호의', '폭풍 서약의', '백은 기사의'],
+    ['심연을 가르는 흑요석', '불멸의 용비늘', '천년 서리의', '종말의 새벽을 여는', '황금 성좌의'],
+    ['멸망의 별을 삼킨', '태초의 혼을 담은', '신을 벨', '영겁의 심연을 깬', '천상의 심판을 부르는']
+  ],
+  armor: [
+    ['낡은 가죽', '헤진 천', '녹슨 사슬', '때 묻은', '구멍 난'],
+    ['단단한 가죽', '버려진 판금', '보강된 천', '훈련용 사슬', '숙련된 가죽'],
+    ['정예 기사의', '은빛 수호의', '왕국 근위의', '용병단의', '푸른 서약의'],
+    ['룬이 새겨진', '붉은 성전의', '심록 수호의', '백은 기사의', '폭풍 서약의'],
+    ['불멸의 용비늘', '심연을 막아선 흑요석', '천년 서리의', '종말의 새벽을 견디는', '황금 성좌의'],
+    ['멸망을 삼킨', '태초의 혼이 깃든', '신의 갑주', '영겁의 심연을 감싼', '천상의 심판관']
+  ],
+  accessory: [
+    ['금 간 나무', '흐린 유리', '녹슨 철', '닳은 뼈', '헤진 천'],
+    ['단단한 은', '벼려낸 구리', '숙련된 뼈', '보강된 철', '훈련용 유리'],
+    ['정예 기사의', '은빛 사냥꾼의', '왕국 근위의', '용병단의', '푸른 서약의'],
+    ['룬이 새겨진', '붉은 성전의', '심록 수호의', '백은 기사의', '폭풍 서약의'],
+    ['불멸의 용비늘', '심연의 흑요석', '천년 서리의', '황금 성좌의', '종말의 새벽'],
+    ['멸망의 별을 삼킨', '태초의 혼을 담은', '신의 눈물', '영겁의 심연', '천상의 성배']
+  ]
+};
+const NAME_NOUN = {
+  sword: ['철검', '강철 장검', '기사의 장검', '룬 장검', '흑요석 대검', '성검 · 루미너스'],
+  great: ['녹슨 대검', '강철 대검', '중갑 대검', '룬 대검', '용비늘 대검', '멸망의 대검'],
+  dagger: ['무딘 단검', '강철 단검', '암살 단검', '그림자 단검', '흑요석 쌍단검', '죽음의 쌍단검'],
+  axe: ['손도끼', '전투 도끼', '약탈 도끼', '룬 도끼', '용암 도끼', '종말의 도끼'],
+  spear: ['나무 창', '강철 창', '기사의 창', '룬 창', '용린 장창', '천벌의 창'],
+  hammer: ['쇠망치', '강철 망치', '전투 망치', '룬 대망치', '대지의 망치', '신벌의 망치'],
+  bow: ['사냥 활', '강궁', '은빛 장궁', '룬 장궁', '월광 장궁', '성좌의 장궁'],
+  staff: ['나무 지팡이', '수정 지팡이', '현자 지팡이', '룬 지팡이', '흑요석 홀', '천상의 홀'],
+  gun: ['낡은 총', '철제 총', '기관 단총', '증기 리볼버', '황금 리볼버', '심연의 총'],
+  orb: ['흐린 수정구', '빛나는 오브', '현자 오브', '룬 오브', '흑요석 오브', '혼의 오브'],
+  plate: ['녹슨 판금', '강철 판금갑옷', '기사 판금갑옷', '룬 판금갑옷', '용비늘 흉갑', '불멸의 흉갑'],
+  leather: ['낡은 가죽 조끼', '단단한 가죽갑옷', '사냥꾼 가죽갑옷', '룬 가죽갑옷', '그림자 가죽갑옷', '불사의 가죽갑옷'],
+  robe: ['헤진 로브', '수련 로브', '현자 로브', '룬 로브', '별빛 로브', '천상의 성의'],
+  ring: ['나무 반지', '은 반지', '기사의 반지', '룬 반지', '성좌의 반지', '영겁의 반지'],
+  amulet: ['뼈 목걸이', '은 목걸이', '수호의 목걸이', '룬 목걸이', '용의 눈 목걸이', '신의 눈물 목걸이'],
+  charm: ['천 부적', '나무 부적', '수호 부적', '룬 부적', '심연 부적', '불멸의 부적'],
+  idol: ['흐린 구슬', '유리 구슬', '현자 구슬', '룬 구슬', '혼의 구슬', '태초의 구슬']
+};
+function itemName(slot, type, rarity, awaken) {
+  const adjList = NAME_ADJ[slot] || NAME_ADJ.weapon;
+  const adj = adjList[Math.min(5, rarity)][Math.floor(Math.random() * adjList[Math.min(5, rarity)].length)];
+  const nounList = NAME_NOUN[type] || NAME_NOUN.sword;
+  const noun = nounList[Math.min(5, rarity)];
+  const base = adj + ' ' + noun;
+  return awaken && rarity >= 2 ? '각성한 ' + base : base;
+}
+
+function itemSlotOf(it) { return (it && it.slot) || 'weapon'; }
+function makeSigWeapon(charId, rarity) {
+  const c = CH_BY_ID[charId];
+  if (!c) return null;
+  const rar = Math.max(4, Math.min(5, rarity == null ? 4 : rarity));
   return {
-    uid: UID++, type, rarity, awaken: !!awaken, atk,
-    name: (prefix ? prefix + ' ' : '') + tierName + ' ' + WTYPE[type].name
+    uid: UID++, slot: 'weapon', type: c.weapon, rarity: rar, awaken: true, sig: true, starFor: charId,
+    atk: Math.round((6 + rar * 9) * 1.12 + 10 + rar * 2),
+    crit: Math.round((0.06 + rar * 0.01) * 100) / 100,
+    name: SIG_WEAPONS[charId] || ('★' + c.name + '의 전용 무기'), isNew: true
   };
 }
-const itemPower = it => it.atk;
-const itemPrice = it => Math.round((12 + it.rarity * it.rarity * 14 + it.rarity * 18) * (it.awaken ? 1.5 : 1));
+function makeItem(rarity, opts) {
+  opts = opts || {};
+  let slot = opts.slot;
+  if (!slot) {
+    if (opts.type && WTYPE[opts.type]) slot = 'weapon';
+    else { const r0 = Math.random(); slot = r0 < 0.45 ? 'weapon' : r0 < 0.75 ? 'armor' : 'accessory'; }
+  }
+  const awaken = Math.random() < (0.08 + rarity * 0.06);
+  const prefix = awaken ? PREFIX[Math.floor(Math.random() * PREFIX.length)] : null;
+  const tierName = ['낡은', '단단한', '빛나는', '고대의', '왕실', '신화의'][rarity];
+  const it = { uid: UID++, slot, rarity, awaken: !!awaken, isNew: true };
+  if (slot === 'weapon') {
+    const type = opts.type || WKEYS[Math.floor(Math.random() * WKEYS.length)];
+    it.type = type;
+    it.atk = Math.round((6 + rarity * 9) * (0.85 + Math.random() * 0.3) + (awaken ? 5 + rarity * 2 : 0));
+    it.crit = Math.round((0.01 + rarity * 0.008 + (awaken ? 0.01 : 0)) * 1000) / 1000;
+    it.name = itemName('weapon', type, rarity, it.awaken);
+  } else if (slot === 'armor') {
+    const type = opts.type || ARMOR_KEYS[Math.floor(Math.random() * ARMOR_KEYS.length)];
+    it.type = type;
+    it.hp = Math.round((24 + rarity * 22) * (0.85 + Math.random() * 0.3) + (awaken ? 10 + rarity * 4 : 0));
+    it.def = Math.round((0.02 + rarity * 0.012 + (awaken ? 0.01 : 0)) * 1000) / 1000;
+    it.name = itemName('armor', type, rarity, it.awaken);
+  } else {
+    const type = ACC_ICONS[Math.floor(Math.random() * ACC_ICONS.length)];
+    const stat = opts.stat || ACC_KEYS[Math.floor(Math.random() * ACC_KEYS.length)];
+    it.type = type; it.stat = stat;
+    if (stat === 'spd') it.val = Math.round((0.05 + rarity * 0.02) * 100) / 100;
+    else if (stat === 'mana') it.val = Math.round((0.08 + rarity * 0.035) * 100) / 100;
+    else if (stat === 'drop') it.val = Math.round((0.06 + rarity * 0.04) * 100) / 100;
+    else it.val = Math.round((0.02 + rarity * 0.01) * 100) / 100;
+    if (stat !== 'crit') it.crit = Math.round((0.01 + rarity * 0.005) * 1000) / 1000;
+    it.name = itemName('accessory', type, rarity, it.awaken);
+  }
+  return it;
+}
+/* 모든 슬롯 공통 비교용 성능 점수 (가방 정리 · 자동 장착에 사용) */
+const itemPower = it => {
+  const slot = itemSlotOf(it);
+  if (slot === 'weapon') return it.atk + (it.crit || 0) * 300;
+  if (slot === 'armor') return it.hp * 0.6 + (it.def || 0) * 500;
+  const v = it.val || 0;
+  const sc = it.stat === 'spd' ? v * 340 : it.stat === 'mana' ? v * 220 : it.stat === 'crit' ? v * 520 : v * 260;
+  return sc + (it.crit || 0) * 300;
+};
+function effAtkFor(it, charId) {
+  if (!it || itemSlotOf(it) !== 'weapon') return 0;
+  const c = CH_BY_ID[charId];
+  let m = 0.85;
+  if (it.starFor) m = it.starFor === charId ? 1.35 : 0.85;
+  else if (c && it.type === c.weapon) m = 1.25;
+  return Math.round(it.atk * m);
+}
+/* 특정 캐릭터가 이 장비를 착용했을 때의 실성능 (전용 +25% / ★전용 +35% 반영) */
+function effPowerFor(it, charId) {
+  if (!it) return 0;
+  if (itemSlotOf(it) === 'weapon') {
+    let p = effAtkFor(it, charId) + (it.crit || 0) * 300;
+    if (it.starFor === charId) p += 120;
+    return p;
+  }
+  return itemPower(it);
+}
+const itemPrice = it => {
+  const base = Math.round((12 + it.rarity * it.rarity * 14 + it.rarity * 18) * (it.awaken ? 1.5 : 1));
+  return itemSlotOf(it) === 'weapon' ? base : Math.round(base * 0.85);
+};
+function itemStatText(it, charId) {
+  const slot = itemSlotOf(it);
+  if (slot === 'weapon') {
+    let t = '공격력 +' + it.atk + (it.crit ? ' · 치명 +' + Math.round(it.crit * 100) + '%' : '');
+    if (it.starFor) t += it.starFor === charId ? '  ★전용 +35%' : '  (타 캐릭터 -15%)';
+    else if (charId && CH_BY_ID[charId] && it.type === CH_BY_ID[charId].weapon) t += '  (전용 +25%)';
+    return t;
+  }
+  if (slot === 'armor') return '체력 +' + it.hp + ' · 방어 +' + Math.round((it.def || 0) * 100) + '%' + (it.crit ? ' · 치명 +' + Math.round(it.crit * 100) + '%' : '');
+  const st = ACC_STATS[it.stat] || { name: '옵션' };
+  return st.name + ' +' + Math.round((it.val || 0) * 100) + '%' + (it.crit ? ' · 치명 +' + Math.round(it.crit * 100) + '%' : '');
+}
+/* 사제 · 힐러 계열 (전투 중 최저 체력 아군 우선 회복) */
+const HEALER_IDS = { saintess: 1, bard: 1, valkyrie: 1, paladin: 1 };
+function isHealerChar(c) { return !!(c && HEALER_IDS[c.id]); }
 
 /* ── 스테이지 ── */
 function stageInfo(stage) {

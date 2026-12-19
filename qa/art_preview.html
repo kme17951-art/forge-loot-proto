@@ -17,6 +17,7 @@
 <script>
 const q = new URLSearchParams(location.search);
 const mode = q.get('mode') || 'chars';
+const FRONT = q.get('front') === '1';
 const cv = document.getElementById('c');
 const ctx = cv.getContext('2d');
 function render() {
@@ -32,7 +33,7 @@ function render() {
       ctx.strokeStyle = '#2a2440'; ctx.strokeRect(cx + 0.5, cy + 0.5, cw - 1, ch - 1);
       ctx.fillStyle = '#8a80a8'; ctx.font = '12px sans-serif'; ctx.textAlign = 'left';
       ctx.fillText(def.id + ' (' + (def.art.build || '') + ')', cx + 6, cy + 14);
-      ART.drawFighter(ctx, def, { x: cx + cw / 2 - 6, y: cy + ch - 14, s: k, facing: 1, t: 0.4 + i * 0.3, anim: 'idle' });
+      ART.drawFighter(ctx, def, { x: cx + cw / 2 - 6, y: cy + ch - 14, s: k, facing: 1, t: 0.4 + i * 0.3, anim: 'idle', front: FRONT });
     });
   } else if (mode === 'frames') {
     // 선택된 캐릭터의 프레임 전개

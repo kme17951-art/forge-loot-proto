@@ -84,11 +84,91 @@ function drawCharIcon(charId, x, y, size, opt) {
   const s = size * 0.98 / 40;
   ART.drawFighter(ctx, c, {
     x: x + size / 2, y: y + size * 0.96 + bob, s, facing: 1, t: G.t + (opt.seed || 0), anim: 'idle',
-    asc, sil: !!opt.silhouette, flash: 0,
+    asc, sil: !!opt.silhouette, flash: 0, front: true,
     aura: (asc && c.hidden && c.hidden.aura) || opt.aura || null,
-    noShadow: !!opt.silhouette
+    noShadow: true
   });
 }
+/* ═════════ NEW 배지 · 궁극기 컷인 이미지 ═════════ */
+function drawNewBadge(x, y, size, t) {
+  const w = size * 2.15, h = size * 0.92;
+  const pulse = 0.72 + 0.28 * Math.sin((t || G.t) * 6.2);
+  ctx.save();
+  // 반짝이는 금색 테두리
+  ctx.globalAlpha = 0.35 * pulse;
+  ctx.fillStyle = '#ffe27a';
+  ctx.fillRect(x - 1.4, y - 1.4, w + 2.8, h + 2.8);
+  ctx.globalAlpha = 1;
+  const g = ctx.createLinearGradient(x, y, x + w, y + h);
+  g.addColorStop(0, '#ff4a4a'); g.addColorStop(0.55, '#ff9a2a'); g.addColorStop(1, '#ffd76a');
+  ctx.fillStyle = g;
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = 'rgba(255,255,255,' + (0.25 + 0.35 * pulse) + ')';
+  ctx.fillRect(x, y, w, 0.8);
+  ctx.fillStyle = '#2a0a10';
+  const fs = h * 0.72;
+  ctx.font = '900 ' + fs + 'px ' + FONT_STACK;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  ctx.fillText('NEW', x + w / 2, y + (h - fs) / 2 - 0.2);
+  // 반짝임
+  ctx.fillStyle = '#fffbe0';
+  const sx = x + (w * ((G.t * 0.55) % 1)), sy = y + h * 0.2;
+  ctx.globalAlpha = 0.85 * pulse;
+  ctx.fillRect(sx, sy, 1.2, 1.2);
+  ctx.restore();
+}
+const CUTIN = { img: {}, masked: {} };
+function cutinImage(id) {
+  let im = CUTIN.img[id];
+  if (!im) {
+    im = new Image();
+    im.src = 'assets/cutins/' + id + '.webp';
+    CUTIN.img[id] = im;
+  }
+  return im;
+}
+/* 좌우 경계를 부드럽게 지우는 마스크 캔버스 */
+function cutinMasked(id, sideKey) {
+  const key = id + '|' + sideKey;
+  if (CUTIN.masked[key]) return CUTIN.masked[key];
+  const im = cutinImage(id);
+  if (!im.complete || !im.naturalWidth) return null;
+  const cw = 320, ch = 180;
+  const c = document.createElement('canvas');
+  c.width = cw; c.height = ch;
+  const x = c.getContext('2d');
+  x.drawImage(im, 0, 0, cw, ch);
+  x.globalCompositeOperation = 'destination-out';
+  const g = x.createLinearGradient(0, 0, cw, 0);
+  if (sideKey === 'right') { g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.34, 'rgba(0,0,0,0.15)'); g.addColorStop(0.62, 'rgba(0,0,0,0)'); }
+  else if (sideKey === 'left') { g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.38, 'rgba(0,0,0,0.15)'); g.addColorStop(0.66, 'rgba(0,0,0,1)'); }
+  else { g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.12, 'rgba(0,0,0,0)'); g.addColorStop(0.88, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,1)'); }
+  x.fillStyle = g; x.fillRect(0, 0, cw, ch);
+  const gv = x.createLinearGradient(0, 0, 0, ch);
+  gv.addColorStop(0, 'rgba(0,0,0,1)'); gv.addColorStop(0.1, 'rgba(0,0,0,0)'); gv.addColorStop(0.9, 'rgba(0,0,0,0)'); gv.addColorStop(1, 'rgba(0,0,0,1)');
+  x.fillStyle = gv; x.fillRect(0, 0, cw, ch);
+  CUTIN.masked[key] = c;
+  return c;
+}
+/* 직업별 궁극기 컷인 연출 배치 */
+const CUTIN_ROLE = {
+  warrior: { side: 'right', y: 0.5, scale: 1.12, rot: -0.05, dur: 0.95 },
+  tank: { side: 'right', y: 0.55, scale: 1.16, rot: 0.03, dur: 1.0 },
+  assassin: { side: 'center', y: 0.42, scale: 1.02, rot: 0.0, dur: 0.8 },
+  archer: { side: 'topRight', y: 0.16, scale: 0.9, rot: -0.06, dur: 0.8 },
+  mage: { side: 'center', y: 0.38, scale: 1.12, rot: 0, dur: 1.05 },
+  healer: { side: 'topCenter', y: 0.14, scale: 1.0, rot: 0, dur: 1.05 }
+};
+function cutinRoleOf(c) {
+  if (!c) return 'warrior';
+  if (isHealerChar(c)) return 'healer';
+  if (c.role === '탱커') return 'tank';
+  if (c.role === '암살자') return 'assassin';
+  if (c.role === '궁수') return 'archer';
+  if (c.role === '마법사') return 'mage';
+  return 'warrior';
+}
+
 /* ═════════ 화면: 전장 ═════════ */
 function drawFieldBg() {
   const f = LAYOUT.field;
@@ -242,37 +322,70 @@ function outlineOfCached(key) {
 function drawProjectiles() {
   const b = G.battle; if (!b) return;
   for (const p of b.projectiles) {
-    const ang = Math.atan2(p.vy, p.vx);
-    const col = p.kind === 'fire' ? '#ff7a2a' : p.kind === 'ice' ? '#7fd8ff' : p.kind === 'holy' ? '#ffe27a' : p.kind === 'moon' ? '#bfe8ff' : p.kind === 'pumpkin' ? '#ff9a2a' : p.kind === 'dark' ? '#b26bf0' : p.kind === 'gun' ? '#ffe27a' : '#e8dcc0';
-    // 잔상 트레일
-    ctx.save(); ctx.globalAlpha = 0.5;
-    const g = ctx.createLinearGradient(p.x, p.y, p.x - p.vx * 0.06, p.y - p.vy * 0.06);
-    g.addColorStop(0, hexA(col, 0.9)); g.addColorStop(1, hexA(col, 0));
-    ctx.strokeStyle = g; ctx.lineWidth = p.kind === 'fire' ? 4 : 2; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 0.055, p.y - p.vy * 0.055); ctx.stroke();
-    ctx.restore();
+    const ang = p.ang != null ? p.ang : Math.atan2(p.vy, p.vx);
+    const col = p.col || (p.kind === 'fire' ? '#ff7a2a' : p.kind === 'ice' ? '#7fd8ff' : p.kind === 'holy' ? '#ffe27a' : p.kind === 'moon' ? '#bfe8ff' : p.kind === 'pumpkin' ? '#ff9a2a' : p.kind === 'dark' ? '#b26bf0' : p.kind === 'gun' ? '#ffe27a' : '#e8dcc0');
+    // ── 잔상 트레일 (lighter) ──
+    if (p.trail && p.trail.length > 1) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < p.trail.length; i++) {
+        const q = p.trail[i];
+        const a2 = (i + 1) / p.trail.length;
+        const rr = (1.4 + a2 * (p.kind === 'fire' ? 4.2 : 2.6));
+        const g = ctx.createRadialGradient(q.x, q.y, 0.2, q.x, q.y, rr * 2.4);
+        g.addColorStop(0, hexA('#ffffff', 0.5 * a2));
+        g.addColorStop(0.4, hexA(col, 0.55 * a2));
+        g.addColorStop(1, hexA(col, 0));
+        ctx.fillStyle = g;
+        ctx.fillRect(q.x - rr * 2.4, q.y - rr * 2.4, rr * 4.8, rr * 4.8);
+      }
+      ctx.restore();
+    }
     if (p.kind === 'arrow' || p.kind === 'moon') {
       ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(ang);
-      ctx.strokeStyle = '#d8c8a0'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(5, 0); ctx.stroke();
-      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(7, 0); ctx.lineTo(3, -1.8); ctx.lineTo(3, 1.8); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(-8.6, -1.9); ctx.lineTo(-4.8, 0); ctx.lineTo(-8.6, 1.9); ctx.closePath(); ctx.fill();
+      // 빛나는 화살
+      ctx.globalCompositeOperation = 'lighter';
+      const gg = ctx.createLinearGradient(-16, 0, 8, 0);
+      gg.addColorStop(0, hexA(col, 0)); gg.addColorStop(0.7, hexA(col, 0.75)); gg.addColorStop(1, '#ffffff');
+      ctx.strokeStyle = gg; ctx.lineWidth = p.kind === 'moon' ? 2.6 : 1.8; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(-18, 0); ctx.lineTo(4, 0); ctx.stroke();
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = '#f0e4c8'; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(-8, 0); ctx.lineTo(5, 0); ctx.stroke();
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(9, 0); ctx.lineTo(3.5, -2.2); ctx.lineTo(3.5, 2.2); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(-8, 0); ctx.lineTo(-11.5, -2.4); ctx.lineTo(-6.2, 0); ctx.lineTo(-11.5, 2.4); ctx.closePath(); ctx.fill();
       ctx.restore();
     } else if (p.kind === 'gun') {
-      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(ang); ctx.fillStyle = '#fff2a0'; ctx.fillRect(-4, -0.8, 8, 1.6); ctx.restore();
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(ang);
+      ctx.globalCompositeOperation = 'lighter';
+      const g2 = ctx.createLinearGradient(-14, 0, 6, 0);
+      g2.addColorStop(0, hexA(col, 0)); g2.addColorStop(1, '#fff8c0');
+      ctx.strokeStyle = g2; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(-14, 0); ctx.lineTo(6, 0); ctx.stroke();
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(2, -0.9, 4, 1.8);
+      ctx.restore();
     } else {
-      const rr = p.kind === 'fire' ? 5.2 : p.kind === 'ice' ? 4 : 4.5;
-      const gg = ctx.createRadialGradient(p.x, p.y, 0.5, p.x, p.y, rr * 1.8);
-      gg.addColorStop(0, '#ffffff'); gg.addColorStop(0.45, hexA(col, 0.95)); gg.addColorStop(1, hexA(col, 0));
-      ctx.fillStyle = gg; ctx.fillRect(p.x - rr * 2, p.y - rr * 2, rr * 4, rr * 4);
+      // 마법 코어: 회전 코어 + 꼬리 파티클
+      const rr = p.kind === 'fire' ? 5.4 : p.kind === 'ice' ? 4.2 : 4.6;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const gg = ctx.createRadialGradient(p.x, p.y, 0.5, p.x, p.y, rr * 2.6);
+      gg.addColorStop(0, '#ffffff'); gg.addColorStop(0.4, hexA(col, 0.95)); gg.addColorStop(1, hexA(col, 0));
+      ctx.fillStyle = gg; ctx.fillRect(p.x - rr * 2.6, p.y - rr * 2.6, rr * 5.2, rr * 5.2);
+      // 회전 코어 링
+      const spin = (p.t || 0) * 12 + (p.spin || 0);
+      ctx.strokeStyle = hexA('#ffffff', 0.85); ctx.lineWidth = 1.1;
+      ctx.beginPath(); ctx.ellipse(p.x, p.y, rr * 1.5, rr * 0.7, spin, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = hexA(col, 0.9); ctx.lineWidth = 0.9;
+      ctx.beginPath(); ctx.ellipse(p.x, p.y, rr * 1.2, rr * 1.5, -spin * 1.4, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
       if (p.kind === 'ice') {
-        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.t * 8);
-        ctx.fillStyle = '#e8f8ff'; ctx.beginPath(); ctx.moveTo(0, -3.4); ctx.lineTo(2, 0); ctx.lineTo(0, 3.4); ctx.lineTo(-2, 0); ctx.closePath(); ctx.fill();
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(spin);
+        ctx.fillStyle = '#e8f8ff'; ctx.beginPath(); ctx.moveTo(0, -3.6); ctx.lineTo(2, 0); ctx.lineTo(0, 3.6); ctx.lineTo(-2, 0); ctx.closePath(); ctx.fill();
         ctx.restore();
-      } else if (p.kind === 'pumpkin') {
+      }
+      if (p.kind === 'pumpkin') {
         ctx.fillStyle = '#ff9a2a'; ctx.beginPath(); ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = '#2a1408'; ctx.fillRect(p.x - 1.7, p.y - 1.1, 1, 1); ctx.fillRect(p.x + 0.8, p.y - 1.1, 1, 1);
-      } else {
-        ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(p.x, p.y, 1.3, 0, Math.PI * 2); ctx.fill();
       }
     }
   }
@@ -286,7 +399,135 @@ function drawFx() {
     const lt = f.t - (f.delay || 0);
     const k = clamp(lt / f.life, 0, 1);
     const a = 1 - k;
-    if (f.kind === 'impact') {
+    if (f.kind === 'hitSpark') {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      const col0 = f.col || '#ffe9a0';
+      const rr = (f.r || 11) * (0.5 + k * 1.1);
+      const gg = ctx.createRadialGradient(f.x, f.y, 0.5, f.x, f.y, rr * 1.6);
+      gg.addColorStop(0, hexA('#ffffff', a)); gg.addColorStop(0.45, hexA(col0, a * 0.8)); gg.addColorStop(1, hexA(col0, 0));
+      ctx.fillStyle = gg; ctx.fillRect(f.x - rr * 1.7, f.y - rr * 1.7, rr * 3.4, rr * 3.4);
+      for (let i = 0; i < 7; i++) {
+        const aa = (f.seed || 0) + i * 0.9;
+        const dd = rr * (0.6 + hash(i, f.seed) * 1.5);
+        ctx.fillStyle = i % 2 ? '#ffffff' : col0;
+        ctx.fillRect(f.x + Math.cos(aa) * dd, f.y + Math.sin(aa) * dd * 0.85, 1.7, 1.7);
+      }
+      ctx.restore();
+    } else if (f.kind === 'critRing') {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      const rr = (f.r || 22) * (0.5 + k * 1.2);
+      ctx.strokeStyle = hexA('#ffe27a', a); ctx.lineWidth = 2.4 * a + 0.6;
+      ctx.beginPath(); ctx.ellipse(f.x, f.y, rr, rr * 0.5, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = hexA('#ffffff', a * 0.8); ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.ellipse(f.x, f.y, rr * 0.7, rr * 0.35, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    } else if (f.kind === 'sigil') {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      const rr = (f.r || 20) * (0.5 + k * 0.7) * (f.big ? 2.4 : 1);
+      const col0 = f.col || '#b26bf0';
+      ctx.strokeStyle = hexA(col0, a * 0.95); ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.ellipse(f.x, f.y, rr, rr * 0.42, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = hexA(col0, a * 0.55); ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.ellipse(f.x, f.y, rr * 0.72, rr * 0.30, 0, 0, Math.PI * 2); ctx.stroke();
+      const rot = (f.t * 3) % (Math.PI * 2);
+      const n = f.big ? 5 : 6;
+      for (let i = 0; i < n; i++) {
+        const aa = rot + i * Math.PI * 2 / n;
+        ctx.fillStyle = hexA('#ffffff', a * 0.9);
+        ctx.fillRect(f.x + Math.cos(aa) * rr - 1, f.y + Math.sin(aa) * rr * 0.42 - 1, 2, 2);
+      }
+      if (f.big) {
+        ctx.strokeStyle = hexA(col0, a * 0.7); ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        for (let i = 0; i <= 5; i++) {
+          const aa = rot * 0.6 + (i * 2 % 5) * Math.PI * 2 / 5;
+          const px2 = f.x + Math.cos(aa) * rr * 0.9, py2 = f.y + Math.sin(aa) * rr * 0.38;
+          i ? ctx.lineTo(px2, py2) : ctx.moveTo(px2, py2);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else if (f.kind === 'healPillar') {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      const col0 = f.col || '#7cf07c';
+      const w = 7 + Math.sin(f.t * 12) * 1.2, hgt = 58;
+      const g2 = ctx.createLinearGradient(f.x, f.y, f.x, f.y - hgt);
+      g2.addColorStop(0, hexA(col0, 0.55 * a)); g2.addColorStop(0.6, hexA(col0, 0.22 * a)); g2.addColorStop(1, hexA(col0, 0));
+      ctx.fillStyle = g2; ctx.fillRect(f.x - w / 2, f.y - hgt, w, hgt);
+      ctx.fillStyle = hexA('#ffffff', 0.5 * a); ctx.fillRect(f.x - 1, f.y - hgt, 2, hgt);
+      ctx.restore();
+    } else if (f.kind === 'healPlus') {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      const col0 = f.col || '#7cf07c';
+      for (let i = 0; i < 6; i++) {
+        const aa = (f.seed || 0) + i * 1.05;
+        const px2 = f.x + Math.cos(aa) * (5 + k * 9);
+        const py2 = f.y - k * (26 + i * 3) + Math.sin(aa) * 2;
+        ctx.fillStyle = hexA(i % 2 ? '#ffffff' : col0, a);
+        ctx.fillRect(px2 - 1.5, py2, 3, 1.2);
+        ctx.fillRect(px2 - 0.6, py2 - 0.9, 1.2, 3);
+      }
+      ctx.restore();
+    } else if (f.kind === 'ultAura') {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      const col0 = f.col || '#ffd76a';
+      const rr = 16 + k * 30;
+      for (let i = 0; i < 3; i++) {
+        const r2 = rr - i * 7; if (r2 <= 2) continue;
+        ctx.strokeStyle = hexA(col0, a * (0.75 - i * 0.18)); ctx.lineWidth = 2 - i * 0.5;
+        ctx.beginPath(); ctx.ellipse(f.x, f.y + 2, r2, r2 * 0.4, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+      for (let i = 0; i < 10; i++) {
+        const aa = i * 0.63 + f.t * 2;
+        const px2 = f.x + Math.cos(aa) * (12 + k * 16), py2 = f.y - k * 26 - (i % 3) * 5;
+        ctx.fillStyle = hexA(i % 2 ? '#ffffff' : col0, a * 0.85);
+        ctx.fillRect(px2, py2, 1.6, 1.6);
+      }
+      ctx.restore();
+    } else if (f.kind === 'whirl') {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      const col0 = f.col || '#ffffff';
+      const rr = (f.r || 60), rot = f.t * 9;
+      for (let s2 = 0; s2 < 3; s2++) {
+        ctx.strokeStyle = hexA(s2 === 1 ? '#ffffff' : col0, a * (0.85 - s2 * 0.2));
+        ctx.lineWidth = (3.4 - s2) * a + 0.6;
+        ctx.beginPath();
+        for (let i = 0; i <= 26; i++) {
+          const tt = i / 26;
+          const aa = rot + s2 * 2.1 + tt * 2.6;
+          const r2 = rr * tt * (1 - k * 0.25);
+          const px2 = f.x + Math.cos(aa) * r2, py2 = f.y + Math.sin(aa) * r2 * 0.5;
+          i ? ctx.lineTo(px2, py2) : ctx.moveTo(px2, py2);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else if (f.kind === 'xcross') {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      const col0 = f.col || '#ffffff';
+      const rr = (f.r || 70) * (0.35 + k * 0.75);
+      for (const sgn of [-1, 1]) {
+        ctx.strokeStyle = hexA(col0, a * 0.9); ctx.lineWidth = 4.2 * (1 - k * 0.5);
+        ctx.beginPath(); ctx.moveTo(f.x - rr, f.y - sgn * rr * 0.55); ctx.lineTo(f.x + rr, f.y + sgn * rr * 0.55); ctx.stroke();
+        ctx.strokeStyle = hexA('#ffffff', a * 0.95); ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(f.x - rr, f.y - sgn * rr * 0.53); ctx.lineTo(f.x + rr, f.y + sgn * rr * 0.53); ctx.stroke();
+      }
+      ctx.restore();
+    } else if (f.kind === 'moonArrow' || f.kind === 'pierce') {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      const col0 = f.col || '#cfe8ff';
+      const head = k;
+      const x1 = f.x0 + (f.x1 - f.x0) * head, y1 = f.y0 + (f.y1 - f.y0) * head;
+      const tail = Math.max(0, head - 0.45);
+      const x0 = f.x0 + (f.x1 - f.x0) * tail, y0 = f.y0 + (f.y1 - f.y0) * tail;
+      const g2 = ctx.createLinearGradient(x0, y0, x1, y1);
+      g2.addColorStop(0, hexA(col0, 0)); g2.addColorStop(0.7, hexA(col0, 0.8 * a)); g2.addColorStop(1, '#ffffff');
+      ctx.strokeStyle = g2; ctx.lineWidth = f.kind === 'pierce' ? 3.2 : 2.2; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(x1, y1, 2.2 * (1 - k * 0.6), 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    } else if (f.kind === 'impact') {
       ctx.save(); ctx.globalAlpha = a;
       const r = (f.r || 8) * (0.5 + k * 0.95);
       ctx.strokeStyle = f.col || '#fff6e8'; ctx.lineWidth = 1.7 * a + 0.4;
@@ -308,8 +549,12 @@ function drawFx() {
       ctx.save(); ctx.translate(f.x, f.y); ctx.rotate(f.ang || 0);
       const rr = f.r || 15;
       ctx.globalAlpha = a;
+      ctx.globalCompositeOperation = 'lighter';
       ctx.strokeStyle = f.col || '#ffffff'; ctx.lineWidth = 3.6 * a + 0.8; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.arc(-rr * 0.25, 0, rr, -0.95 + k * 0.5, 0.95 + k * 0.5); ctx.stroke();
+      ctx.strokeStyle = hexA(f.col || '#ffffff', 0.3 * a); ctx.lineWidth = 7 * a + 1.5;
+      ctx.beginPath(); ctx.arc(-rr * 0.25, 0, rr, -0.95 + k * 0.5, 0.95 + k * 0.5); ctx.stroke();
+      ctx.globalCompositeOperation = 'source-over';
       ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.2 * a + 0.3;
       ctx.beginPath(); ctx.arc(-rr * 0.25, 0, rr, -0.8 + k * 0.5, 0.8 + k * 0.5); ctx.stroke();
       ctx.restore();
@@ -390,10 +635,22 @@ function drawFx() {
         ctx.strokeStyle = hexA(col, 0.5); ctx.lineWidth = f.shape === 'pumpkin' ? 7 : 5; ctx.lineCap = 'round';
         ctx.beginPath(); ctx.moveTo(cx - 14, cy - 30); ctx.lineTo(cx, cy); ctx.stroke();
         if (f.shape === 'meteor') {
-          const g = ctx.createRadialGradient(cx, cy, 1, cx, cy, (f.r || 12) * 1.8);
-          g.addColorStop(0, '#ffffff'); g.addColorStop(0.4, hexA(col, 0.95)); g.addColorStop(1, hexA(col, 0));
-          ctx.fillStyle = g; ctx.fillRect(cx - 26, cy - 26, 52, 52);
-          ctx.fillStyle = '#4a2a1a'; ctx.beginPath(); ctx.arc(cx, cy, (f.r || 12) * 0.55, 0, Math.PI * 2); ctx.fill();
+          ctx.globalCompositeOperation = 'lighter';
+          const rr = (f.r || 12) * 1.9;
+          const g = ctx.createRadialGradient(cx, cy, 1, cx, cy, rr);
+          g.addColorStop(0, '#fffbe0'); g.addColorStop(0.28, '#ffe27a'); g.addColorStop(0.55, hexA(col, 0.95)); g.addColorStop(1, hexA(col, 0));
+          ctx.fillStyle = g; ctx.fillRect(cx - rr, cy - rr, rr * 2, rr * 2);
+          // 꼬리 불티
+          for (let i = 0; i < 6; i++) {
+            const tt = i / 6;
+            ctx.fillStyle = hexA(i % 2 ? '#ffe27a' : col, 0.5 * (1 - tt));
+            const tx = cx - 14 - tt * 26 + Math.sin(i * 2 + f.t * 9) * 4, ty = cy - 26 - tt * 26;
+            ctx.fillRect(tx, ty, 2.4 - tt * 1.2, 2.4 - tt * 1.2);
+          }
+          ctx.globalCompositeOperation = 'source-over';
+          // 뜨거운 암석 핵
+          ctx.fillStyle = '#7a3418'; ctx.beginPath(); ctx.arc(cx, cy, (f.r || 12) * 0.34, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#ffd35a'; ctx.fillRect(cx - 1.4, cy - 1.4, 2, 2);
         } else if (f.shape === 'pumpkin') {
           ctx.fillStyle = col; ctx.beginPath(); ctx.arc(cx, cy, f.r || 11, 0, Math.PI * 2); ctx.fill();
           ctx.strokeStyle = '#b06a12'; ctx.lineWidth = 0.8;
@@ -749,6 +1006,7 @@ function drawTexts() {
     ctx.globalAlpha = 1;
   }
 }
+
 function drawDrops() {
   for (const d of G.drops) {
     if (d.done) continue;
@@ -767,77 +1025,211 @@ function drawDrops() {
   }
 }
 
+/* ═════════ 바닥 드롭 (디아블로식 파밍 연출) ═════════ */
+function drawLoot() {
+  if (!G.loot || !G.loot.length) return;
+  for (const l of G.loot) {
+    const t = l.t;
+    const bounce = t < 0.45 ? Math.abs(Math.sin(t * 13)) * (1 - t / 0.45) * 9 : 0;
+    const y = l.y - bounce;
+    const k = l.absorbed ? 1 - Math.min(1, l.absorbT / 0.34) : 1;
+    ctx.save();
+    // 등급 컬러 빛기둥 (희귀 이상 · ★전용)
+    if (l.beam && !l.absorbed) {
+      const hgt = l.sig ? 62 : 30 + l.rarity * 7;
+      ctx.globalCompositeOperation = 'lighter';
+      const gg = ctx.createLinearGradient(l.x, y, l.x, y - hgt);
+      gg.addColorStop(0, hexA(l.col, 0.55 * k));
+      gg.addColorStop(0.55, hexA(l.col, 0.22 * k));
+      gg.addColorStop(1, hexA(l.col, 0));
+      ctx.fillStyle = gg;
+      const w = 4 + l.rarity * 1.6 + (l.sig ? 4 : 0);
+      ctx.fillRect(l.x - w / 2, y - hgt, w, hgt);
+      ctx.fillStyle = hexA(l.col, 0.9 * k);
+      ctx.fillRect(l.x - 0.7, y - hgt * 0.9, 1.4, hgt * 0.9);
+      // 바닥 링
+      const rr = 6 + Math.sin(t * 5 + l.seed) * 1.4;
+      ctx.strokeStyle = hexA(l.col, 0.7 * k);
+      ctx.lineWidth = 1.1;
+      ctx.beginPath(); ctx.ellipse(l.x, l.y + 1, rr + 3, (rr + 3) * 0.42, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    // 아이콘
+    ctx.globalAlpha = Math.max(0, k);
+    if (l.kind === 'gold') {
+      ctx.drawImage(SPR.coin, l.x - 5, y - 5, 10, 10);
+      ctx.drawImage(SPR.coin, l.x - 9, y - 1, 7, 7);
+    } else if (l.kind === 'essence') {
+      const g2 = ctx.createRadialGradient(l.x, y, 1, l.x, y, 8);
+      g2.addColorStop(0, '#ffffff'); g2.addColorStop(0.45, '#d38bff'); g2.addColorStop(1, 'rgba(160,60,255,0)');
+      ctx.fillStyle = g2; ctx.fillRect(l.x - 8, y - 8, 16, 16);
+      ctx.fillStyle = '#e8c8ff'; ctx.fillRect(l.x - 2, y - 3, 4, 6);
+    } else if (l.kind === 'ticket') {
+      ctx.fillStyle = '#ffd76a'; ctx.fillRect(l.x - 6, y - 4, 12, 8);
+      ctx.fillStyle = '#b8862a'; ctx.fillRect(l.x - 1, y - 4, 1.4, 8);
+    } else if (l.item) {
+      ctx.drawImage(getItemSpriteO(l.item), l.x - 7, y - 7, 14, 14);
+    }
+    // 반짝임 입자
+    if (!l.absorbed) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = hexA(l.col, 0.8);
+      for (let i = 0; i < 3; i++) {
+        const a = t * 3 + i * 2.1 + l.seed;
+        ctx.fillRect(l.x + Math.cos(a) * 9, y - 3 + Math.sin(a * 1.4) * 6, 1.4, 1.4);
+      }
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    ctx.restore();
+    // ★전용 강조 문구
+    if (l.sig && !l.absorbed && t > 0.15) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, (t - 0.15) * 4);
+      txtC('★ 전용 무기!', l.x, y - 26, 5.6, '#ffe27a');
+      ctx.restore();
+    }
+  }
+}
+
 /* ═════════ HUD ═════════ */
+function speakerIcon(x, y, on, size) {
+  const k = (size || 8) / 8;
+  ctx.fillStyle = on ? '#e8e0f4' : '#6a6080';
+  ctx.fillRect(x, y + 2 * k, 2 * k, 4 * k);
+  ctx.beginPath();
+  ctx.moveTo(x + 2 * k, y + 2 * k); ctx.lineTo(x + 5 * k, y); ctx.lineTo(x + 5 * k, y + 8 * k); ctx.lineTo(x + 2 * k, y + 6 * k);
+  ctx.closePath(); ctx.fill();
+  if (on) {
+    ctx.strokeStyle = '#e8e0f4'; ctx.lineWidth = 0.8;
+    ctx.beginPath(); ctx.arc(x + 5 * k, y + 4 * k, 3 * k, -0.8, 0.8); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x + 5 * k, y + 4 * k, 5 * k, -0.8, 0.8); ctx.stroke();
+  } else {
+    ctx.strokeStyle = '#ff7a7a'; ctx.lineWidth = 0.9;
+    ctx.beginPath(); ctx.moveTo(x + 6.5 * k, y + 1.5 * k); ctx.lineTo(x + 10 * k, y + 6.5 * k); ctx.stroke();
+  }
+}
+function drawUltStrip() {
+  const W = V.w, y = LAYOUT.hud - 12, h = 11;
+  const b = G.battle;
+  const allies = b ? b.units.filter(u => u.side === 'ally' && !u.dead && u.charId) : [];
+  const n = Math.max(allies.length, 1);
+  const autoBtnW = LAYOUT.portrait ? 0 : 34;
+  const leftW = W - autoBtnW - (autoBtnW ? 4 : 2);
+  const cw = Math.min(30, (leftW - 4) / n);
+  ctx.save();
+  ctx.fillStyle = 'rgba(8,6,14,0.72)';
+  ctx.fillRect(0, y, leftW, h);
+  allies.forEach((u, i) => {
+    const c = CH_BY_ID[u.charId]; if (!c) return;
+    const x = 2 + i * cw;
+    const k = clamp((u.mana || 0) / (u.manaMax || 100), 0, 1);
+    const ready = k >= 1;
+    const pulse = ready ? 0.62 + 0.38 * Math.sin(G.t * 9 + i) : 0;
+    ctx.fillStyle = ready ? hexA(c.ult && c.ult.col || '#ffd76a', 0.22 + pulse * 0.3) : 'rgba(24,20,38,0.9)';
+    ctx.fillRect(x, y + 1, cw - 1.5, h - 2);
+    // 게이지
+    ctx.fillStyle = ready ? (c.ult && c.ult.col || '#ffd76a') : '#4f9dff';
+    ctx.fillRect(x + 0.6, y + h - 3.4, (cw - 3) * k, 2);
+    // 아이콘(정면 도트 축소)
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x, y + 1, cw - 1.5, h - 2); ctx.clip();
+    ART.drawFighter(ctx, c, { x: x + (cw - 1.5) / 2, y: y + h - 0.2, s: 0.34, facing: 1, t: 0.4 + i, anim: 'idle', front: true, noShadow: true });
+    ctx.restore();
+    if (ready) {
+      ctx.strokeStyle = hexA(c.ult && c.ult.col || '#ffd76a', 0.55 + pulse * 0.45);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, y + 1.5, cw - 2.5, h - 3);
+    }
+    IN.hot.push({ id: 'ult_' + u.charId, x: x, y: y, w: cw - 1.5, h: h, data: u.charId });
+  });
+  if (!autoBtnW) { ctx.restore(); return; }
+  // 자동 궁극기 토글
+  const ax = W - autoBtnW - 1;
+  const on = !!SAVE.autoUlt;
+  ctx.fillStyle = on ? 'rgba(255,196,80,0.22)' : 'rgba(24,20,38,0.92)';
+  ctx.fillRect(ax, y + 1, autoBtnW, h - 2);
+  ctx.strokeStyle = on ? '#ffd76a' : '#4a4460'; ctx.lineWidth = 0.8;
+  ctx.strokeRect(ax + 0.4, y + 1.4, autoBtnW - 0.8, h - 2.8);
+  txtC('자동궁 ' + (on ? 'ON' : 'OFF'), ax + autoBtnW / 2, y + 2.2, 4.6, on ? '#ffe9a0' : '#8a80a8');
+  IN.hot.push({ id: 'autoUlt', x: ax, y: y + 1, w: autoBtnW, h: h - 2 });
+  ctx.restore();
+}
 function drawHUD() {
   const W = V.w;
   const hudH = LAYOUT.hud;
   panel(0, 0, W, hudH, { bg: 'rgba(10,8,16,0.95)', border: '#2e2842', inner: false });
-  // 스테이지
   const info = G.mode === 'arena' ? null : stageInfo(G.stage);
-  txt('S' + G.stage, 6, 4, 11, '#ffd76a');
-  txt('최고 ' + SAVE.best, 6, 17, 5.5, '#9a90b8', 'left', '600');
-  // 진행 바 (스테이지 진행감: 현재 웨이브 처치 비율)
+  // ── 좌: 스테이지 · 진행 ──
+  txt('S' + G.stage, 5, 2, 10, '#ffd76a');
+  txt('최고 ' + SAVE.best, 5 + measure('S' + G.stage, 10) + 4, 6, 5, '#9a90b8', 'left', '600');
   if (G.battle && G.battle.info) {
     const alive = G.battle.units.filter(u => u.side === 'enemy' && !u.dead).length;
     const total = G.battle.units.filter(u => u.side === 'enemy').length || 1;
     const k = 1 - alive / total;
-    const bw = Math.min(58, W * 0.3);
-    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(6, 26, bw, 3);
+    const bw = Math.min(56, W * 0.24);
+    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(5, 17, bw, 2.5);
     ctx.fillStyle = G.battle.info.isBoss ? '#ff7a3a' : '#5fd36a';
-    ctx.fillRect(6, 26, Math.round(bw * k), 3);
-    if (G.battle.info.isBoss) txt('BOSS', 6 + bw + 3, 24, 5, '#ff9a5a');
+    ctx.fillRect(5, 17, Math.round(bw * k), 2.5);
+    txt('처치 ' + (total - alive) + '/' + total, 5 + bw + 3, 15, 4.6, '#9a90b8', 'left', '600');
   }
-  // 골드
+  // ── 우: 골드 · 음소거/볼륨 ──
   const goldStr = SAVE.gold.toLocaleString();
-  ctx.drawImage(SPR.coin, W - measure(goldStr, 8) - 14, 4, 8, 8);
-  txt(goldStr, W - 5, 4, 8, '#ffd76a', 'right');
-  // 시너지 표시
-  const syn = (G.battle && G.battle.syn) ? G.battle.syn : synergyBonus(SAVE.team);
-  let sx = W - 5;
-  const active = [];
-  const counts = teamTags(SAVE.team);
-  for (const tag in counts) {
-    const def = TAGS[tag];
-    if (!def) continue;
-    const n = counts[tag];
-    if (n >= def.tiers[0]) active.push({ tag, n, tier: (def.tiers[1] && n >= def.tiers[1]) ? 2 : 1 });
+  const gx = W - 5 - measure(goldStr, 7.5);
+  ctx.drawImage(SPR.coin, gx - 10, 2, 8, 8);
+  txt(goldStr, W - 5, 2, 7.5, '#ffd76a', 'right');
+  // 볼륨 버튼 (가로 화면 전용 — 세로는 하단 바에 소리 버튼)
+  if (!LAYOUT.portrait) {
+  const vx = W - 16, vy = 13;
+  ctx.fillStyle = 'rgba(30,26,46,0.95)'; ctx.fillRect(vx - 1, vy - 1, 15, 12);
+  ctx.strokeStyle = SFX.muted ? '#a06a80' : '#5a6a9a'; ctx.lineWidth = 0.7;
+  ctx.strokeRect(vx - 0.4, vy - 0.4, 14, 11);
+  speakerIcon(vx + 1.5, vy + 2, !SFX.muted && SFX.volume > 0.02, 8);
+  IN.hot.push({ id: 'audioPanel', x: vx - 1, y: vy - 1, w: 15, h: 12 });
+  if (!SFX.muted) txt(Math.round(SFX.volume * 100) + '', vx + 11, vy + 2, 4.4, '#9fd0ff', 'left', '600');
   }
-  const shown = active.slice(0, 4);
-  for (let i = shown.length - 1; i >= 0; i--) {
-    const a = shown[i];
-    const label = a.tag + a.n;
-    const w = measure(label, 5.5) + 5;
-    sx -= w;
-    ctx.fillStyle = hexA(TAGS[a.tag].col, a.tier === 2 ? 0.32 : 0.16);
-    ctx.fillRect(sx, 19, w, 9);
-    ctx.strokeStyle = hexA(TAGS[a.tag].col, 0.85); ctx.lineWidth = 0.6;
-    ctx.strokeRect(sx + 0.3, 19.3, w - 0.6, 8.4);
-    txtC(label, sx + w / 2, 21, 5.5, TAGS[a.tag].col);
-    sx -= 2;
-  }
-  // 보스 체력바
+  // ── 중앙: 스테이지명 / 보스 ──
   const bossU = G.battle ? G.battle.units.find(u => u.isBoss && !u.dead) : null;
-  if (bossU) {
-    const bw = Math.min(W - 40, 170), bx = (W - bw) / 2, by = LAYOUT.hud - 9;
-    ctx.fillStyle = 'rgba(6,4,10,0.94)';
-    ctx.fillRect(bx - 1, by - 1, bw + 2, 7);
-    ctx.fillStyle = '#2a0d10'; ctx.fillRect(bx, by, bw, 5);
-    const k = clamp(bossU.hp / bossU.maxHp, 0, 1);
-    ctx.fillStyle = '#ff6a3a'; ctx.fillRect(bx, by, Math.round(bw * k), 5);
-    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(bx, by, Math.round(bw * k), 1.2);
-    txtC(bossU.name + ' ' + Math.ceil(bossU.hp) + '/' + bossU.maxHp, W / 2, by + 6, 4.6, '#ffd0c0', '600');
-  }
-  // 모드 표시
   if (G.mode === 'arena') {
-    txtC('투기장 · ' + (G.battle ? G.battle.vsName : ''), W / 2, 4, 7, '#b26bf0');
-    txtC(RANKS[Math.min(RANKS.length - 1, Math.floor(SAVE.rank / 100))] + ' ' + SAVE.rank + '점', W / 2, 14, 5.5, '#d8c8f0', '600');
-  } else {
-    txtC(info.name, W / 2, 3, G.battle && G.battle.info && G.battle.info.isBoss ? 8 : 7, G.battle && G.battle.info && G.battle.info.isBoss ? '#ff9a5a' : '#e8e0f4');
-    if (!bossU) txtC('자동 전투 ' + (G.auto ? 'ON' : 'OFF'), W / 2, 15, 5.5, G.auto ? '#8fdc6a' : '#8a80a8', '600');
+    txtC('투기장 · ' + (G.battle ? G.battle.vsName : ''), W / 2, 1, 6.5, '#b26bf0');
+    txtC(RANKS[Math.min(RANKS.length - 1, Math.floor(SAVE.rank / 100))] + ' ' + SAVE.rank + '점', W / 2, 9, 5, '#d8c8f0', '600');
+  } else if (bossU) {
+    const bw = Math.min(W - 120, 150), bx = (W - bw) / 2, by = 3;
+    txtC(bossU.name, W / 2, by - 1, 6, '#ffb0a0');
+    ctx.fillStyle = 'rgba(6,4,10,0.94)'; ctx.fillRect(bx - 1, by + 8, bw + 2, 6);
+    ctx.fillStyle = '#2a0d10'; ctx.fillRect(bx, by + 9, bw, 4);
+    const k = clamp(bossU.hp / bossU.maxHp, 0, 1);
+    ctx.fillStyle = '#ff6a3a'; ctx.fillRect(bx, by + 9, Math.round(bw * k), 4);
+    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(bx, by + 9, Math.round(bw * k), 1);
+  } else if (info) {
+    txtC(info.name, W / 2, 2, 7, '#e8e0f4');
+    txtC('자동 전투 ' + (G.auto ? 'ON' : 'OFF') + ' · E~SSS+ 공명', W / 2, 11.5, 4.6, G.auto ? '#8fdc6a' : '#8a80a8', '600');
   }
+  drawUltStrip();
+  if (G.audioOpen) drawAudioPanel();
+}
+function drawAudioPanel() {
+  const pw = 132, ph = 46;
+  const px = Math.min(V.w - pw - 4, V.w - pw - 3), py = LAYOUT.hud + 3;
+  panel(px, py, pw, ph, { bg: 'rgba(12,10,22,0.98)', border: '#7c6aa8' });
+  txt('사운드', px + 5, py + 3, 6, '#ffd76a');
+  btn('mute', px + pw - 40, py + 2, 36, 10, SFX.muted ? '음소거 ON' : '음소거 OFF', { size: 4.6, bg: SFX.muted ? '#3a2030' : '#20283a', border: SFX.muted ? '#c06a7a' : '#5a6a9a' });
+  const steps = [0, 20, 40, 60, 80, 100];
+  const bw = (pw - 14) / steps.length;
+  steps.forEach((v, i) => {
+    const on = Math.abs(SFX.volume * 100 - v) < 11 && !SFX.muted;
+    const x = px + 6 + i * bw;
+    ctx.fillStyle = on ? 'rgba(120,180,255,0.35)' : 'rgba(30,26,46,0.95)';
+    ctx.fillRect(x, py + 16, bw - 2, 11);
+    ctx.strokeStyle = on ? '#8fd0ff' : '#413a5c'; ctx.lineWidth = 0.7;
+    ctx.strokeRect(x + 0.4, py + 16.4, bw - 2.8, 10.2);
+    txtC(v + '', x + (bw - 2) / 2, py + 18, 4.6, on ? '#dff0ff' : '#8a80a8', '600');
+    IN.hot.push({ id: 'volStep', x: x, y: py + 16, w: bw - 2, h: 11, data: v });
+  });
+  txt('볼륨 ' + Math.round(SFX.volume * 100) + '% · 저장됨', px + 6, py + 31, 4.6, '#9a90b8', 'left', '600');
+  btn('audioClose', px + pw - 26, py + ph - 12, 22, 9, '닫기', { size: 4.6 });
 }
 
-/* ═════════ 덱(벤치) 패널 ═════════ */
+/* ═════════ 덱(벤치) 패널 ═════════ *//* ═════════ 덱(벤치) 패널 ═════════ */
 function gradeBadge(x, y, charId, size) {
   const g = gradeOf(charId);
   if (g == null) return;
@@ -859,99 +1251,209 @@ function gradeBadgeW(charId, size) {
 }
 function drawBench() {
   const b = LAYOUT.bench;
-  panel(b.x, b.y, b.w, b.h, { bg: 'rgba(10,8,16,0.96)', border: '#2e2842', inner: false });
-  const headH = 14;
-  if (LAYOUT.portrait) {
-    txt(fitText('덱 ' + SAVE.team.length + '/8' + ((SAVE.tickets || 0) ? ' · 권' + SAVE.tickets : ''), b.w - 122, 6), b.x + 5, b.y + 4, 6, '#e8e0f4');
-    const bw = 26, bh = 10;
-    let x = b.x + b.w - 5 - bw * 4 - 6;
-    btn('roster', x, b.y + 2, bw, bh, '로스터', { size: 5 });
-    x += bw + 2;
-    btn('forge', x, b.y + 2, bw, bh, '합성', { size: 5 });
-    x += bw + 2;
-    btn('arena', x, b.y + 2, bw, bh, '투기장', { size: 5 });
-    x += bw + 2;
-    btn('speed', x, b.y + 2, 20, bh, 'x' + G.speed, { size: 6, bg: '#2a2240' });
-  } else {
-    txt(fitText('덱 ' + SAVE.team.length + '/8 · 정수 ' + (SAVE.essence || 0) + ' · 권 ' + (SAVE.tickets || 0), b.w - 10, 5.5), b.x + 5, b.y + 4, 5.5, '#e8e0f4');
-    const halfW = (b.w - 12) / 2;
-    btn('roster', b.x + 4, b.y + b.h - 39, halfW, 11, '로스터/영입', { size: 5 });
-    btn('forge', b.x + 8 + halfW, b.y + b.h - 39, halfW, 11, '합성', { size: 5 });
-    btn('arena', b.x + 4, b.y + b.h - 26, halfW, 11, '투기장', { size: 5 });
-    btn('speed', b.x + 8 + halfW, b.y + b.h - 26, halfW, 11, 'x' + G.speed, { size: 5.5, bg: '#2a2240' });
-  }
-  const cols = LAYOUT.portrait ? 4 : 2;
-  const rows = LAYOUT.portrait ? 2 : 4;
-  const gx = b.x + 4, gy = b.y + headH + 1;
-  const cw = (b.w - 8) / cols;
-  const ch = (b.h - headH - (LAYOUT.portrait ? 4 : 42)) / rows;
+  panel(b.x, b.y, b.w, b.h, { bg: 'rgba(10,8,16,0.97)', border: '#2e2842', inner: false });
   const slots = [];
   for (let i = 0; i < 8; i++) slots.push(SAVE.team[i] || null);
-  for (let i = 0; i < 8; i++) {
-    const cx = gx + (i % cols) * cw, cy = gy + Math.floor(i / cols) * ch;
-    const id = slots[i];
-    const asc = id && SAVE.asc[id];
-    ctx.fillStyle = id ? 'rgba(46,38,70,0.95)' : 'rgba(18,15,26,0.85)';
-    ctx.fillRect(cx + 0.5, cy + 0.5, cw - 2, ch - 2);
-    ctx.strokeStyle = id ? (asc ? '#ffe27a' : '#8c7ab8') : '#2a2438';
-    ctx.lineWidth = id ? 1 : 0.6;
-    ctx.strokeRect(cx + 0.5, cy + 0.5, cw - 2, ch - 2);
-    const sz = Math.min(ch - 5, cw - 10);
-    if (id) {
-      const it = equippedItem(id);
-      drawCharIcon(id, cx + cw / 2 - sz / 2 - (it ? 2 : 0), cy + 1, sz, { bob: true, seed: i });
-      gradeBadge(cx + cw - 2 - gradeBadgeW(id, 8), cy + 1.5, id, 8);
-      if (it) drawBossWeaponBadge(it, cx + cw - 9, cy + 1);
-      if (asc) txt('★', cx + cw - 7, cy + ch - 9, 5, '#ffe27a');
-      IN.hot.push({ id: 'charSlot', x: cx, y: cy, w: cw - 2, h: ch - 2, data: id });
-    } else {
-      txtC('+', cx + cw / 2, cy + ch / 2 - 5, 9, '#3f3654');
-      IN.hot.push({ id: 'roster', x: cx, y: cy, w: cw - 2, h: ch - 2 });
+  if (LAYOUT.portrait) {
+    // ── 세로 모바일: 2줄 슬림 바 + 버튼 한 줄 ──
+    const btnH = 12, headH = 12;
+    const gy = b.y + headH + 1;
+    const rows = 2, cols = 4;
+    const ch = (b.h - headH - btnH - 4) / rows;
+    const cw = b.w / cols;
+    txt(fitText('덱 ' + SAVE.team.length + '/8', b.w - 96, 5.5), b.x + 5, b.y + 3, 5.5, '#e8e0f4');
+    let bx = b.x + b.w - 4 - 24 * 4 - 6;
+    const bw = 24;
+    btn('roster', bx, b.y + 2, bw, 9, '도감', { size: 4.6 }); bx += bw + 2;
+    btn('forge', bx, b.y + 2, bw, 9, '합성', { size: 4.6 }); bx += bw + 2;
+    btn('arena', bx, b.y + 2, bw, 9, '투기장', { size: 4.2 }); bx += bw + 2;
+    btn('speed', bx, b.y + 2, bw, 9, 'x' + G.speed, { size: 4.8, bg: '#2a2240' });
+    for (let i = 0; i < 8; i++) {
+      const cx = b.x + (i % cols) * cw, cy = gy + Math.floor(i / cols) * ch;
+      drawBenchSlot(i, slots[i], cx, cy, cw, ch);
     }
+    let x = b.x + 4;
+    const y = b.y + b.h - btnH;
+    const w4 = (b.w - 8 - 6) / 4;
+    btn('autoEquip', x, y, w4, btnH - 1, '자동장착 ' + (SAVE.autoEquip ? 'ON' : 'OFF'), { size: 4.2, bg: SAVE.autoEquip ? '#1e3020' : '#241d36', border: SAVE.autoEquip ? '#5fbf6a' : '#4a4460', col: SAVE.autoEquip ? '#c8ffc8' : '#a89cc8' }); x += w4 + 2;
+    btn('autoDeploy', x, y, w4, btnH - 1, '자동편성 ' + (SAVE.autoDeploy ? 'ON' : 'OFF'), { size: 4.2, bg: SAVE.autoDeploy ? '#1e3020' : '#241d36', border: SAVE.autoDeploy ? '#5fbf6a' : '#4a4460', col: SAVE.autoDeploy ? '#c8ffc8' : '#a89cc8' }); x += w4 + 2;
+    btn('summon', x, y, w4, btnH - 1, '소환', { size: 4.6, bg: '#3a2050', border: '#b26bf0', col: '#f0e0ff' }); x += w4 + 2;
+    btn('audioPanel', x, y, w4, btnH - 1, '소리 ' + Math.round(SFX.volume * 100) + '%', { size: 4.2 });
+  } else {
+    // ── 가로: 하단 슬림 바 — 슬롯 8개 + 버튼/토글 ──
+    const rightW = 176;
+    const slotsW = b.w - rightW - 4;
+    const cw = slotsW / 8, chh = b.h - 3;
+    txt('덱 ' + SAVE.team.length + '/8', b.x + 3, b.y + b.h - 7, 4.6, '#8a80a8', 'left', '600');
+    for (let i = 0; i < 8; i++) drawBenchSlot(i, slots[i], b.x + 2 + i * cw, b.y + 1, cw, chh - 1);
+    let x = b.x + b.w - rightW, y = b.y + 2;
+    const bw = 40, bh = 11;
+    btn('roster', x, y, bw, bh, '도감', { size: 5 }); x += bw + 2;
+    btn('forge', x, y, bw, bh, '합성' + (SAVE.blessing ? ' +' + SAVE.blessing : ''), { size: 4.6, border: SAVE.blessing ? '#ffb84a' : '#7c6aa8' }); x += bw + 2;
+    btn('arena', x, y, bw, bh, '투기장', { size: 4.8 }); x += bw + 2;
+    btn('speed', x, y, 24, bh, 'x' + G.speed, { size: 5.5, bg: '#2a2240' });
+    x = b.x + b.w - rightW; y += bh + 2;
+    const w3 = (rightW - 4) / 3;
+    btn('summon', x, y, w3, bh, '✨ 소환', { size: 4.8, bg: '#3a2050', border: '#b26bf0', col: '#f0e0ff' }); x += w3 + 2;
+    btn('autoEquip', x, y, w3, bh, '자동장착 ' + (SAVE.autoEquip ? 'ON' : 'OFF'), { size: 4.0, bg: SAVE.autoEquip ? '#1e3020' : '#241d36', border: SAVE.autoEquip ? '#5fbf6a' : '#4a4460', col: SAVE.autoEquip ? '#c8ffc8' : '#a89cc8' }); x += w3 + 2;
+    btn('autoDeploy', x, y, w3, bh, '자동편성 ' + (SAVE.autoDeploy ? 'ON' : 'OFF'), { size: 4.0, bg: SAVE.autoDeploy ? '#1e3020' : '#241d36', border: SAVE.autoDeploy ? '#5fbf6a' : '#4a4460', col: SAVE.autoDeploy ? '#c8ffc8' : '#a89cc8' });
+    y += bh + 2;
+    const ax0 = b.x + b.w - rightW;
+    btn('autoUlt', ax0, y, (rightW - 4) / 2, bh - 1, '자동궁 ' + (SAVE.autoUlt ? 'ON' : 'OFF'), { size: 4.4, bg: SAVE.autoUlt ? '#3a2a12' : '#241d36', border: SAVE.autoUlt ? '#ffb84a' : '#4a4460', col: SAVE.autoUlt ? '#ffe9a0' : '#a89cc8' });
+    btn('autoRewardFree', ax0 + (rightW - 4) / 2 + 4, y, (rightW - 4) / 2, bh - 1, '가방 ' + SAVE.inv.length, { size: 4.4 });
   }
 }
+function drawBenchSlot(i, id, cx, cy, cw, chh) {
+  const asc = id && SAVE.asc[id];
+  ctx.fillStyle = id ? 'rgba(46,38,70,0.95)' : 'rgba(18,15,26,0.85)';
+  ctx.fillRect(cx + 0.5, cy + 0.5, cw - 2, chh - 2);
+  ctx.strokeStyle = id ? (asc ? '#ffe27a' : '#8c7ab8') : '#2a2438';
+  ctx.lineWidth = id ? 1 : 0.6;
+  ctx.strokeRect(cx + 0.5, cy + 0.5, cw - 2, chh - 2);
+  if (!id) {
+    txtC('+', cx + cw / 2, cy + chh / 2 - 5, 8, '#3f3654');
+    IN.hot.push({ id: 'summon', x: cx, y: cy, w: cw - 2, h: chh - 2 });
+    return;
+  }
+  const sz = Math.min(chh - 4, cw - 6);
+  drawCharIcon(id, cx + cw / 2 - sz / 2, cy + 1, sz, { bob: true, seed: i });
+  gradeBadge(cx + cw - 2 - gradeBadgeW(id, 7), cy + 1.5, id, 7);
+  if (asc) txt('★', cx + 1.5, cy + 1, 4.5, '#ffe27a');
+  if (SAVE.newChars[id]) drawNewBadge(cx + cw - 2 - 16, cy + chh - 12, 7);
+  IN.hot.push({ id: 'charSlot', x: cx, y: cy, w: cw - 2, h: chh - 2, data: id });
+}
 
-/* ═════════ 로스터 (30종) ═════════ */
+/* ═════════ 도감 (수집 현황) + ✨ 영혼 소환 ═════════ */
 function drawRoster() {
   const W = V.w, H = V.h;
-  ctx.fillStyle = 'rgba(6,4,12,0.88)'; ctx.fillRect(0, 0, W, H);
-  const pw = Math.min(W - 6, 380), ph = Math.min(H - 6, 330);
+  ctx.fillStyle = 'rgba(6,4,12,0.90)'; ctx.fillRect(0, 0, W, H);
+  const pw = Math.min(W - 6, 420), ph = Math.min(H - 6, 330);
   const px = Math.round((W - pw) / 2), py = Math.round((H - ph) / 2);
   UI.overlayRect = { x: px, y: py, w: pw, h: ph };
   panel(px, py, pw, ph);
-  txt('로스터 · 30종', px + 8, py + 5, 8, '#ffd76a');
-  txt('보유 ' + Object.keys(SAVE.roster).length + '/30   정수 ' + (SAVE.essence || 0), px + 8, py + 16, 5.5, '#a89cc8', 'left', '600');
-  txt('영입 ' + recruitCost() + 'G', px + pw - 24, py + 16, 6, canRecruit() ? '#ffd76a' : '#8a6a5a', 'right');
-  btn('close', px + pw - 18, py + 4, 14, 12, 'X', { bg: '#3a2030', border: '#a06a80' });
-  const cols = pw < 280 ? 5 : 6;
+  const ownedN = Object.keys(SAVE.roster).length;
+  const seenN = Object.keys(SAVE.seenChars || {}).filter(id => CH_BY_ID[id]).length;
+  txt('영웅 도감 · 소환', px + 8, py + 4, 8, '#ffd76a');
+  txt('보유 ' + ownedN + '/30 · 발견 ' + seenN + '/30 · 정수 ' + (SAVE.essence || 0), px + 8, py + 15, 5.4, '#a89cc8', 'left', '600');
+  btn('close', px + pw - 18, py + 3, 14, 12, 'X', { bg: '#3a2030', border: '#a06a80' });
+  // 소환 버튼 (하단 고정)
+  const sy = py + ph - 17;
+  const c1 = summonCost(1), c10 = summonCost(10);
+  const bw1 = Math.min(96, (pw - 20) / 3), bh1 = 14;
+  let bx = px + 6;
+  btn('summon1', bx, sy, bw1, bh1, '✨ 소환 1회 ' + c1 + 'G', { size: 5, bg: '#3a2050', border: canSummon(1) ? '#b26bf0' : '#4a3a60', col: canSummon(1) ? '#f0e0ff' : '#7a7098', disabled: !canSummon(1) });
+  bx += bw1 + 3;
+  btn('summon10', bx, sy, bw1, bh1, '10회 ' + c10 + 'G', { size: 5, bg: '#2a1a40', border: canSummon(10) ? '#ffd76a' : '#4a3a60', col: canSummon(10) ? '#fff0b0' : '#7a7098', disabled: !canSummon(10) });
+  bx += bw1 + 3;
+  btn('summonTicket', bx, sy, Math.max(40, pw - (bx - px) - 6), bh1, '영입권 ' + (SAVE.tickets || 0), { size: 4.6, bg: '#3a3012', border: '#ffd76a', col: '#fff0b0', disabled: (SAVE.tickets || 0) <= 0 });
+  // 도감 그리드
+  const cols = pw < 300 ? 5 : 6;
   const rowsN = Math.ceil(CHARS.length / cols);
-  const gx = px + 5, gy = py + 26;
+  const gx = px + 5, gy = py + 24;
   const cw = (pw - 10) / cols;
-  const chh = Math.min((ph - 26 - 17) / rowsN, cw * 1.35);
+  const chh = Math.min((ph - 24 - 22) / rowsN, cw * 1.28);
   CHARS.forEach((c, i) => {
     const cx = gx + (i % cols) * cw, cy = gy + Math.floor(i / cols) * chh;
     const g = gradeOf(c.id);
     const owned = g != null;
+    const seen = !!SAVE.seenChars[c.id];
     const asc = !!SAVE.asc[c.id];
+    const isNew = !!SAVE.newChars[c.id];
     ctx.fillStyle = owned ? 'rgba(34,28,50,0.95)' : 'rgba(14,12,22,0.9)';
     ctx.fillRect(cx + 0.5, cy + 0.5, cw - 2, chh - 2);
-    ctx.strokeStyle = owned ? (asc ? '#ffe27a' : GRADES[g].col) : '#241f34';
-    ctx.lineWidth = owned ? 1 : 0.6;
-    ctx.strokeRect(cx + 0.5, cy + 0.5, cw - 2, chh - 2);
-    const sz = Math.min(chh - 12, cw - 12);
-    if (!owned) {
-      ctx.globalAlpha = 0.55;
+    if (isNew) {
+      const pu = 0.5 + 0.5 * Math.sin(G.t * 6 + i);
+      ctx.strokeStyle = 'rgba(255,220,120,' + (0.55 + pu * 0.45) + ')';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(cx + 0.5, cy + 0.5, cw - 2, chh - 2);
+    } else {
+      ctx.strokeStyle = owned ? (asc ? '#ffe27a' : GRADES[g].col) : '#241f34';
+      ctx.lineWidth = owned ? 1 : 0.6;
+      ctx.strokeRect(cx + 0.5, cy + 0.5, cw - 2, chh - 2);
+    }
+    const sz = Math.min(chh - 11, cw - 10);
+    if (!seen) {
+      ctx.globalAlpha = 0.5;
       drawCharIcon(c.id, cx + cw / 2 - sz / 2, cy + 1, sz, { silhouette: true });
       ctx.globalAlpha = 1;
-      txtC('?', cx + cw / 2, cy + chh - 9, 6, '#5a5078');
+      txtC('???', cx + cw / 2, cy + chh - 9, 5.5, '#4f4768');
     } else {
       drawCharIcon(c.id, cx + cw / 2 - sz / 2, cy + 1, sz, {});
-      gradeBadge(cx + cw - 2 - gradeBadgeW(c.id, 8), cy + 1, c.id, 8);
-      if (asc) txt('★', cx + 1.5, cy + 1.5, 5, '#ffe27a');
+      if (owned) gradeBadge(cx + cw - 2 - gradeBadgeW(c.id, 7), cy + 1, c.id, 7);
+      else txtC('미보유', cx + cw / 2, cy + chh - 8.5, 4.4, '#7a7098', '600');
+      if (asc) txt('★', cx + 1.5, cy + 1, 5, '#ffe27a');
+      const st = SAVE.stars[c.id] || 0;
+      if (st > 0) txt('+' + st, cx + cw - 9, cy + chh - 9, 4.4, '#ffd76a', 'left', '600');
     }
-    IN.hot.push({ id: owned ? 'charSlot' : 'recruitChar', x: cx, y: cy, w: cw - 2, h: chh - 2, data: c.id, fromRoster: true });
+    if (isNew) drawNewBadge(cx + cw - 2 - 15, cy + chh - 12, 6.6);
+    IN.hot.push({ id: owned ? 'charSlot' : (seen ? 'charSlot' : 'charLocked'), x: cx, y: cy, w: cw - 2, h: chh - 2, data: c.id, fromRoster: true });
   });
-  txtC('빈 칸을 누르면 영혼 공명으로 영입합니다', px + pw / 2, py + ph - 11, 5, '#7a7098', '600');
+}
+
+/* ═════════ 소환 결과 (가챠 리빌) ═════════ */
+function drawGacha() {
+  const g = G.gacha; if (!g) return;
+  const W = V.w, H = V.h;
+  const t = g.t;
+  ctx.fillStyle = 'rgba(4,3,8,' + Math.min(0.92, t * 4) + ')'; ctx.fillRect(0, 0, W, H);
+  const n = g.results.length;
+  const cols = n > 1 ? Math.min(5, n) : 1;
+  const rows = Math.ceil(n / cols);
+  const best = g.results.reduce((m, r) => Math.max(m, r.grade), 0);
+  const gcol = GRADES[best].col;
+  // 배경 광휘
+  const g1 = ctx.createRadialGradient(W / 2, H * 0.42, 4, W / 2, H * 0.42, Math.max(W, H) * 0.6);
+  g1.addColorStop(0, hexA(gcol, 0.35 * Math.min(1, t * 3)));
+  g1.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g1; ctx.fillRect(0, 0, W, H);
+  txtC('영혼 소환', W / 2, H * 0.1, 10, '#ffd76a');
+  txtC(g.n + '회 · 등급 E ~ SSS+', W / 2, H * 0.1 + 13, 5.4, '#c0b8d4', '600');
+  const cw = Math.min(n > 1 ? 70 : 104, (W - 24) / cols);
+  const chh = cw * 1.06;
+  const totalW = cols * cw, totalH = rows * chh;
+  const ox = (W - totalW) / 2, oy = H * 0.28;
+  g.results.forEach((r, i) => {
+    const k = clamp((t - 0.12 - i * 0.06) * 3.2, 0, 1);      // 순차 등장
+    if (k <= 0) return;
+    const cx = ox + (i % cols) * cw, cy = oy + Math.floor(i / cols) * chh;
+    const c = CH_BY_ID[r.charId]; if (!c) return;
+    const gd = GRADES[r.grade];
+    ctx.save();
+    ctx.globalAlpha = k;
+    const scale = 0.86 + 0.14 * k + (r.grade >= 5 ? 0.06 * Math.sin(t * 9 + i) : 0);
+    ctx.translate(cx + cw / 2, cy + chh / 2);
+    ctx.scale(scale, scale);
+    ctx.fillStyle = 'rgba(20,16,32,0.96)';
+    ctx.fillRect(-cw / 2 + 1, -chh / 2 + 1, cw - 2, chh - 2);
+    ctx.strokeStyle = gd.col; ctx.lineWidth = r.grade >= 4 ? 1.4 : 0.9;
+    ctx.strokeRect(-cw / 2 + 1, -chh / 2 + 1, cw - 2, chh - 2);
+    ctx.fillStyle = hexA(gd.col, 0.18); ctx.fillRect(-cw / 2 + 1, -chh / 2 + 1, cw - 2, 8);
+    txtC(gd.l, 0, -chh / 2 + 1.6, 6, gd.col);
+    drawCharIcon(r.charId, -cw / 2 + 4, -chh / 2 + 10, cw - 8, {});
+    wrapLines(c.name, cw - 6, 4.4).slice(0, 2).forEach((ln, li) => {
+      ctx.fillStyle = 'rgba(0,0,0,0.85)'; ctx.font = 'bold 4.4px ' + FONT_STACK; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.fillText(ln, 1, chh / 2 - 15 + li * 5.2);
+      ctx.fillStyle = '#f0eaff'; ctx.fillText(ln, 0, chh / 2 - 16 + li * 5.2);
+    });
+    if (r.dup) {
+      const tag = r.upgraded ? '등급↑' : '중복 +' + (r.star || 0) + '★';
+      ctx.fillStyle = 'rgba(8,6,14,0.9)';
+      const tw2 = tag.length * 3.4;
+      ctx.fillRect(-tw2 / 2, chh / 2 - 6, tw2, 5.4);
+      ctx.fillStyle = r.upgraded ? '#8fdc6a' : '#ffd76a';
+      ctx.font = 'bold 4.2px ' + FONT_STACK; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.fillText(tag, 0, chh / 2 - 5.6);
+    }
+    drawNewBadge(-cw / 2 + 2, chh / 2 - 13, 5.6);
+    ctx.restore();
+  });
+  if (t > 0.45) {
+    const y = Math.min(H - 34, oy + totalH + 8);
+    const bw = Math.min(84, (W - 24) / 3);
+    btn('gachaOk', W / 2 - bw - 22, y, bw, 15, '확인', { size: 6.5, bg: '#2a2040', border: gcol });
+    btn('gachaAgain', W / 2 + 2, y, bw, 15, '한 번 더', { size: 6, bg: '#3a2050', border: '#b26bf0', col: '#f0e0ff' });
+    if (G.gacha.n === 1) btn('summon10', W / 2 + bw + 24, y, bw - 20, 15, '10회', { size: 5.5, bg: '#2a1a40', border: '#ffd76a', col: '#fff0b0' });
+  }
 }
 
 /* ═════════ 영입 확인 ═════════ */
@@ -1071,306 +1573,311 @@ function allRoster() {
   return CHARS.map(c => (c.secret && !SAVE.secretUnlocked) ? Object.assign({}, c) : c);
 }
 
-/* ═════════ 모달: 캐릭터 상세 (장비/출전) ═════════ */
+/* ═════════ 모달: 캐릭터 상세 (3슬롯 장비 · 출전) ═════════ */
 function drawCharModal(charId) {
   const W = V.w, H = V.h;
   const c = CH_BY_ID[charId] || CHARS[0];
-  ctx.fillStyle = 'rgba(6,4,12,0.78)'; ctx.fillRect(0, 0, W, H);
-  const pw = Math.min(W - 8, 350), ph = Math.min(H - 8, 300);
+  ctx.fillStyle = 'rgba(6,4,12,0.80)'; ctx.fillRect(0, 0, W, H);
+  const pw = Math.min(W - 8, 380), ph = Math.min(H - 8, 320);
   const px = Math.round((W - pw) / 2), py = Math.round((H - ph) / 2);
   UI.overlayRect = { x: px, y: py, w: pw, h: ph };
   panel(px, py, pw, ph);
   const asc = !!SAVE.asc[c.id];
   const gidx = gradeOf(c.id);
   const gcol = gidx == null ? '#6a6088' : GRADES[gidx].col;
-  const narrow = pw < 260;
-
-  // 헤더: 등급 배지 + 이름 + X
+  const narrow = pw < 280;
+  // 헤더
   let nameX = px + 8;
   if (gidx != null) {
-    const gl = GRADES[gidx].l;
-    const bh = 11;
+    const gl = GRADES[gidx].l, bh = 11;
     const bw = bh * 0.85 + Math.max(0, gl.length - 1) * bh * 0.85 * 0.55;
-    ctx.fillStyle = gcol; ctx.fillRect(px + 7, py + 5, bw, bh);
+    ctx.fillStyle = gcol; ctx.fillRect(px + 7, py + 4, bw, bh);
     const fs = gl.length > 2 ? 5.2 : gl.length > 1 ? 6.4 : 8;
-    txtC(gl, px + 7 + bw / 2, py + 5 + (bh - fs) / 2, fs, '#0d0a16');
+    txtC(gl, px + 7 + bw / 2, py + 4 + (bh - fs) / 2, fs, '#0d0a16');
     nameX = px + 7 + bw + 4;
   }
-  txt(fitText(c.name + (asc ? '  ★' : ''), px + pw - 24 - nameX, 9), nameX, py + 6, 9, asc ? '#ffe9a0' : '#f0eaff');
-  btn('close', px + pw - 18, py + 4, 14, 12, 'X', { bg: '#3a2030', border: '#a06a80' });
-  txt(fitText(c.role + ' · ' + c.tag, pw - 16, 6), px + 8, py + 18, 6, TAGS[c.tag] ? TAGS[c.tag].col : '#8ff7ff');
+  const starN = Math.min(20, SAVE.stars[c.id] || 0);
+  txt(fitText(c.name + (asc ? ' ★' : '') + (starN ? '  +' + starN + '★' : ''), px + pw - 26 - nameX, 8.5), nameX, py + 5, 8.5, asc ? '#ffe9a0' : '#f0eaff');
+  btn('close', px + pw - 18, py + 3, 14, 12, 'X', { bg: '#3a2030', border: '#a06a80' });
+  txt(fitText(c.role + ' · ' + c.tag + (isHealerChar(c) ? ' · ⚕힐러' : ''), pw - 16, 5.6), px + 8, py + 16, 5.6, TAGS[c.tag] ? TAGS[c.tag].col : '#8ff7ff');
 
-  const headH = 27, footH = 18;
+  const headH = 25, footH = 16;
   const viewX = px + 2, viewY = py + headH, viewW = pw - 4, viewH = Math.max(20, ph - headH - footH);
 
-  // 스탯 (makeAllyUnit과 같은 계산식 — 등급 배율·시너지·장비 반영)
+  // 스탯 (실전 계산식 반영)
   const syn = synergyBonus(SAVE.team.filter(id => CH_BY_ID[id]));
   const gm = gradeMul(c.id);
-  const gear = equipWeaponFor(c.id) * syn.gear * gm;
-  const magicMul = c.range > 40 ? syn.magic : 1;
-  const hp = Math.round(c.hp * syn.maxHp * gm * (asc ? 1.08 : 1));
-  const atk = Math.round((c.atk * gm + gear) * syn.atk * magicMul * (asc ? 1.1 : 1));
+  const eb = equipBonus(c.id);
+  const starMul = 1 + 0.03 * starN;
+  const hpV = Math.round((c.hp * syn.maxHp * gm * (asc ? 1.08 : 1) + eb.hp) * (1 + eb.hpPct) * starMul);
+  const atkV = Math.round((c.atk * gm + eb.atk * syn.gear * gm) * syn.atk * (asc ? 1.1 : 1) * (eb.sig ? 1.05 : 1) * starMul);
+  const critV = Math.round((0.06 + syn.crit + eb.crit) * 100);
 
-  const big = narrow ? 42 : 54;
+  const big = narrow ? 40 : 52;
   const boxW = big + 8;
   const statsX = px + 8 + boxW + 6;
   const wideBtn = !narrow;
-  const statsRight = wideBtn ? px + pw - 66 : px + pw - 8;
+  const statsRight = wideBtn ? px + pw - 62 : px + pw - 8;
   const statsW = Math.max(30, statsRight - statsX);
   const statLines = [
-    ['체력 ' + hp, '#ffb0b0', 6.5],
-    ['공격력 ' + atk, '#ffd76a', 6.5],
-    ['사거리 ' + c.range + ' · 공속 ' + c.cd.toFixed(2) + 's', '#c0b8d4', 5.5],
-    ['공명 ' + (gidx != null ? GRADES[gidx].l + ' (x' + GRADES[gidx].mul.toFixed(2) + ')' : '-'), gcol, 5.5],
-    ['특성 · ' + c.passive.name, '#8ff7ff', 5.5],
-    ['스킬 · ' + (c.skill ? c.skill.name : '-'), '#ffd76a', 5.5],
-    ['궁극기 · ' + (c.ult ? c.ult.name : '-'), '#ff9a7a', 5.5]
+    ['체력 ' + hpV, '#ffb0b0', 6.2],
+    ['공격력 ' + atkV + ' · 치명 ' + critV + '%', '#ffd76a', 6.2],
+    ['사거리 ' + c.range + ' · 공속 ' + c.cd.toFixed(2) + 's', '#c0b8d4', 5.2],
+    ['공명 ' + (gidx != null ? GRADES[gidx].l + ' (x' + GRADES[gidx].mul.toFixed(2) + ')' : '-') + (starN ? ' · 돌파 +' + starN : ''), gcol, 5.2],
+    ['전투력 ' + charPower(c.id), '#8ff7ff', 5.2],
+    ['특성 · ' + c.passive.name, '#8ff7ff', 5.2],
+    ['스킬 · ' + (c.skill ? c.skill.name : '-') + ' / 궁 · ' + (c.ult ? c.ult.name : '-'), '#ff9a7a', 5.2]
   ];
-  const descLines = wrapLines(c.passive.desc, statsW, 5);
-  const statsH = 52 + descLines.length * 6.5;
+  const descLines = wrapLines(c.passive.desc, statsW, 4.8);
+  const statsH = 64 + descLines.length * 6;
   const secAH = Math.max(boxW, statsH);
 
-  // 세로 레이아웃 (스크롤 영역 기준 상대 좌표)
   let y = 3;
   const A = { y };
   y += secAH;
-  if (narrow) y += 4 + 15;             // 좁은 화면: 버튼 줄
-  const B = { y: y + 6, h: 34 };
-  y = B.y + B.h;
-  const C = { y: y + 6, h: 26 };
-  y = C.y + C.h;
-  const D = { y: y + 6 };
-  D.gridY = D.y + 10;
+  if (narrow) y += 4 + 14;
+  const SLOT_H = 16, SLOT_GAP = 2;
+  const B = { y: y + 5, h: SLOT_H * 3 + SLOT_GAP * 2 };
+  y = B.y + B.h + 4;
+  const T = { y, h: 12 };                        // 가방 탭
+  y += T.h + 3;
+  const cols = narrow ? 3 : 4;
   const rowsN = LAYOUT.portrait ? 3 : 2;
-  const cols = narrow ? 4 : 5;
-  y = D.gridY + rowsN * 20 + 2;
+  const perPage = cols * rowsN;
+  const D = { y, gridY: y + 9 };
+  y = D.gridY + rowsN * 19 + 2;
   const contentH = y;
   UI.charScrollMax = Math.max(0, contentH - viewH);
   UI.charScroll = clamp(UI.charScroll || 0, 0, UI.charScrollMax);
   const oy = viewY - UI.charScroll;
 
-  // 출전/방출/영입 버튼
   const deployed = SAVE.team.includes(c.id);
   const defs = [];
   if (gidx != null) {
-    defs.push({ id: 'deploy_' + c.id, label: deployed ? '출전 해제' : '출전', h: 14,
-      opt: { size: 6, bg: deployed ? '#3a2030' : '#1e2c40', border: deployed ? '#c06a7a' : '#6aa8ff', col: deployed ? '#ffd0d0' : '#cfe6ff', disabled: !deployed && SAVE.team.length >= 8 } });
-    defs.push({ id: 'release_' + c.id, label: '방출', h: 12,
-      opt: { size: 5.5, bg: '#2a1018', border: '#8a3a48', col: '#ffb0b0' } });
-  } else {
-    defs.push({ id: 'recruitHere', label: '영입 ' + recruitCost() + 'G', h: 14,
-      opt: { size: 5.5, bg: '#2a1a40', border: '#8a6ab8', col: '#e0d0ff', disabled: !canRecruit() } });
+    defs.push({ id: 'deploy_' + c.id, label: deployed ? '출전 해제' : '출전', h: 13,
+      opt: { size: 5.6, bg: deployed ? '#3a2030' : '#1e2c40', border: deployed ? '#c06a7a' : '#6aa8ff', col: deployed ? '#ffd0d0' : '#cfe6ff', disabled: !deployed && SAVE.team.length >= 8 } });
+    defs.push({ id: 'release_' + c.id, label: '방출', h: 11,
+      opt: { size: 5.2, bg: '#2a1018', border: '#8a3a48', col: '#ffb0b0' } });
   }
   const scrollHotFrom = IN.hot.length;
-
-  // ── 스크롤 영역 시작 ──
   ctx.save();
   ctx.beginPath(); ctx.rect(viewX, viewY, viewW, viewH); ctx.clip();
 
-  // 출전/방출/영입 버튼 (내용과 함께 스크롤)
   if (wideBtn) {
     let by = oy + A.y;
-    for (const d of defs) {
-      btn(d.id, px + pw - 60, by, 52, d.h, d.label, d.opt);
-      by += d.h + 3;
-    }
+    for (const d of defs) { btn(d.id, px + pw - 58, by, 50, d.h, d.label, d.opt); by += d.h + 3; }
   } else {
     const bw2 = Math.floor((pw - 16 - 4) / 2);
     let bx = px + 8;
     const by = oy + A.y + secAH + 4;
-    for (const d of defs) {
-      btn(d.id, bx, by, bw2, 15, d.label, Object.assign({ size: 6.5 }, d.opt));
-      bx += bw2 + 4;
-    }
+    for (const d of defs) { btn(d.id, bx, by, bw2, 13, d.label, Object.assign({ size: 5.8 }, d.opt)); bx += bw2 + 4; }
   }
 
-  // A. 초상화 + 스탯
+  // A. 정면 초상화 + 스탯
   const ax = px + 8, ay = oy + A.y;
   panel(ax, ay, boxW, boxW, { bg: 'rgba(24,20,36,0.9)', border: asc ? '#ffd76a' : '#3a3450', inner: false });
   drawCharIcon(c.id, ax + 4, ay + 4, big, {});
-  txt(fitText(statLines[0][0], statsW, 6.5), statsX, ay, 6.5, statLines[0][1]);
-  txt(fitText(statLines[1][0], statsW, 6.5), statsX, ay + 10, 6.5, statLines[1][1]);
-  txt(fitText(statLines[2][0], statsW, 5.5, '600'), statsX, ay + 20, 5.5, statLines[2][1], 'left', '600');
-  txt(fitText(statLines[3][0], statsW, 5.5), statsX, ay + 28, 5.5, statLines[3][1]);
-  txt(fitText(statLines[4][0], statsW, 5.5), statsX, ay + 36, 5.5, statLines[4][1]);
-  txt(fitText(statLines[5][0], statsW, 5.5), statsX, ay + 44, 5.5, statLines[5][1]);
-  txt(fitText(statLines[6][0] + ' (마나 100%)', statsW, 5.5), statsX, ay + 52, 5.5, statLines[6][1]);
-  descLines.forEach((ln, i) => txt(ln, statsX, ay + 60 + i * 6.5, 5, '#b9afd0', 'left', '600'));
+  statLines.forEach((ln, i) => {
+    txt(fitText(ln[0], statsW, ln[2], i >= 2 ? '600' : undefined), statsX, ay + i * (i < 2 ? 8.6 : 7.6) + (i >= 2 ? 1.6 : 0), ln[2], ln[1], 'left', i >= 2 ? '600' : undefined);
+  });
+  descLines.forEach((ln, i) => txt(ln, statsX, ay + 54 + i * 6, 4.8, '#b9afd0', 'left', '600'));
 
-  // B. 히든 전직 카드
-  const hx = px + 6, hy = oy + B.y, hw = pw - 12;
-  panel(hx, hy, hw, B.h, { bg: asc ? 'rgba(50,38,14,0.9)' : 'rgba(16,14,24,0.92)', border: asc ? '#ffd76a' : '#2e2842', inner: false });
-  if (c.hidden) {
-    if (asc) {
-      drawCharIcon(c.id, hx + 3, hy + 4, 26, {});
-      txt(fitText('히든 전직 달성 · ' + c.hidden.name, hw - 38, 6.5), hx + 34, hy + 4, 6.5, c.hidden.aura || '#ffd76a');
-      wrapLines(c.hidden.desc, hw - 40, 5).slice(0, 3).forEach((ln, i) => txt(ln, hx + 34, hy + 13 + i * 6, 5, '#e0d8c0', 'left', '600'));
+  // B. 3슬롯 장비
+  const sx0 = px + 6, sy0 = oy + B.y, sw = pw - 12;
+  const slotsOrder = ['weapon', 'armor', 'accessory'];
+  slotsOrder.forEach((slot, si) => {
+    const yy = sy0 + si * (SLOT_H + SLOT_GAP);
+    const it = equippedItem(c.id, slot);
+    panel(sx0, yy, sw, SLOT_H, { bg: 'rgba(24,20,36,0.92)', border: it ? RAR[it.rarity].col : '#3a3450', inner: false });
+    txt(SLOT_NAME[slot], sx0 + 4, yy + 5, 4.6, '#9a90b8', 'left', '600');
+    if (it) {
+      ctx.drawImage(getItemSpriteO(it), sx0 + 22, yy + 1, 14, 14);
+      const tw = sw - 24 - 62;
+      txt(fitText((it.starFor ? '★' : '') + it.name, tw, 5.4), sx0 + 38, yy + 2, 5.4, RAR[it.rarity].col);
+      txt(fitText(itemStatText(it, c.id), tw, 4.4, '600'), sx0 + 38, yy + 9, 4.4, '#c0b8d4', 'left', '600');
+      btn('unequip_' + c.id + '_' + slot, sx0 + sw - 30, yy + 2, 27, 12, '해제', { size: 4.8, bg: '#2a1a20', border: '#8a5a6a', col: '#ffd0d0' });
     } else {
-      ctx.globalAlpha = 0.55;
-      drawCharIcon(c.id, hx + 6, hy + 5, 24, { silhouette: true });
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = '#4a3a6a'; ctx.lineWidth = 0.8;
-      ctx.strokeRect(hx + 5.5, hy + 4.5, 25, 25);
-      txt(fitText('??? 히든 전직', hw - 40, 6.5), hx + 36, hy + 4, 6.5, '#8a7ab0');
-      txt(fitText('“' + c.hint + '”', hw - 40, 5, '600'), hx + 36, hy + 14, 5, '#a89cc8', 'left', '600');
-      txt(fitText('조건을 만족하면 각성합니다', hw - 40, 4.5, '600'), hx + 36, hy + 24, 4.5, '#6f6488', 'left', '600');
+      txt(fitText('비어 있음 — 아래 가방에서 ' + SLOT_NAME[slot] + ' 장착', sw - 30, 5, '600'), sx0 + 24, yy + 5, 5, '#6f6488', 'left', '600');
     }
-  } else {
-    txt(fitText('히든 전직 없음 — 대신 뛰어난 기본 성능', hw - 16, 5.5, '600'), hx + 8, hy + 13, 5.5, '#8a80a8', 'left', '600');
-  }
+  });
 
-  // C. 무기 슬롯
-  const wx = px + 6, wy = oy + C.y, ww = pw - 12;
-  const it = equippedItem(c.id);
-  panel(wx, wy, ww, C.h, { bg: 'rgba(24,20,36,0.9)', border: it ? RAR[it.rarity].col : '#3a3450', inner: false });
-  txt('무기', wx + 4, wy + 3, 5, '#9a90b8', 'left', '600');
-  if (it) {
-    ctx.drawImage(getWeaponSpriteO(it.type, it.rarity, it.awaken), wx + 2, wy + 8, 16, 16);
-    const tw = ww - 24 - 44;
-    txt(fitText(it.name, tw, 6), wx + 22, wy + 4, 6, RAR[it.rarity].col);
-    txt(fitText('공격력 +' + it.atk + (it.type === c.weapon ? '  (전용 +25%)' : ''), tw, 5, '600'), wx + 22, wy + 13, 5, '#c0b8d4', 'left', '600');
-    btn('unequip_' + c.id, wx + ww - 42, wy + 6, 38, 13, '해제', { size: 5.5, bg: '#2a1a20', border: '#8a5a6a', col: '#ffd0d0' });
-  } else {
-    txt(fitText('장비 없음 — 아래에서 장착', ww - 28, 5.5, '600'), wx + 20, wy + 11, 5.5, '#8a80a8', 'left', '600');
-  }
+  // 탭: 가방 슬롯 필터
+  const tabY = oy + T.y;
+  const tabs = [['all', '전체'], ['weapon', '무기'], ['armor', '방어구'], ['accessory', '장신구']];
+  let tx = px + 6;
+  const tabW = (pw - 12) / tabs.length;
+  tabs.forEach((tb, i) => {
+    const on = (UI.slotTab || 'all') === tb[0];
+    const xx = px + 6 + i * tabW;
+    ctx.fillStyle = on ? 'rgba(120,90,200,0.35)' : 'rgba(24,20,36,0.9)';
+    ctx.fillRect(xx, tabY, tabW - 2, T.h);
+    ctx.strokeStyle = on ? '#b8a0ff' : '#3a3450'; ctx.lineWidth = 0.7;
+    ctx.strokeRect(xx + 0.4, tabY + 0.4, tabW - 2.8, T.h - 0.8);
+    txtC(tb[1], xx + (tabW - 2) / 2, tabY + 3, 4.8, on ? '#f0e8ff' : '#8a80a8');
+    IN.hot.push({ id: 'slotTab', x: xx, y: tabY, w: tabW - 2, h: T.h, data: tb[0] });
+  });
+  txtC('가방 ' + SAVE.inv.length + '개', px + pw - 30, tabY + 3, 4.4, '#7a7098', '600');
 
   // D. 가방
+  const list = SAVE.inv.filter(it => (UI.slotTab || 'all') === 'all' ? true : itemSlotOf(it) === UI.slotTab);
+  const pages = Math.max(1, Math.ceil(list.length / perPage));
+  UI.charPage = clamp(UI.charPage || 0, 0, pages - 1);
+  const startI = UI.charPage * perPage;
   const bx0 = px + 6;
   const cellW = (pw - 12) / cols;
-  const perPage = cols * rowsN;
-  const pages = Math.max(1, Math.ceil(SAVE.inv.length / perPage));
-  UI.charPage = clamp(UI.charPage || 0, 0, pages - 1);
-  const start = UI.charPage * perPage;
-  txt(fitText('가방 ' + SAVE.inv.length + '개', pw - 16, 5.5), px + 8, oy + D.y, 5.5, '#9a90b8');
-  if (!SAVE.inv.length) {
-    txt(fitText('비어 있음 — 적을 처치하면 장비가 드롭됩니다', pw - 16, 5, '600'), px + 8, oy + D.gridY + 4, 5, '#6f6488', 'left', '600');
-  }
+  if (!list.length) txt('비어 있음 — 적을 처치하면 장비가 바닥에 떨어집니다', px + 8, oy + D.gridY + 4, 4.8, '#6f6488', 'left', '600');
   for (let i = 0; i < perPage; i++) {
-    const idx = start + i;
-    const item = SAVE.inv[idx];
+    const item = list[startI + i];
     if (!item) continue;
     const cx = bx0 + (i % cols) * cellW;
-    const cy2 = oy + D.gridY + Math.floor(i / cols) * 20;
-    const isEq = it && it.uid === item.uid;
-    ctx.fillStyle = isEq ? hexA(RAR[item.rarity].col, 0.2) : 'rgba(20,18,30,0.92)';
-    ctx.fillRect(cx, cy2, cellW - 2, 18);
+    const cy2 = oy + D.gridY + Math.floor(i / cols) * 19;
+    const isEq = slotsOrder.some(sl => { const eq = equippedItem(c.id, sl); return eq && eq.uid === item.uid; });
+    ctx.fillStyle = isEq ? hexA(RAR[item.rarity].col, 0.22) : 'rgba(20,18,30,0.92)';
+    ctx.fillRect(cx, cy2, cellW - 2, 17);
     ctx.strokeStyle = isEq ? RAR[item.rarity].col : '#332c48';
     ctx.lineWidth = isEq ? 1 : 0.6;
-    ctx.strokeRect(cx + 0.3, cy2 + 0.3, cellW - 2.6, 17.4);
-    ctx.drawImage(getWeaponSprite(item.type, item.rarity, item.awaken), cx + 1, cy2 + 2, 14, 14);
-    txt(fitText('+' + item.atk, cellW - 18, 5), cx + 16, cy2 + 3, 5, '#e8e0f4');
-    txt(fitText(WTYPE[item.type].name, cellW - 18, 4, '600'), cx + 16, cy2 + 10, 4, RAR[item.rarity].col, 'left', '600');
-    // 스크롤로 가려진 부분은 클릭 영역에서 제외
-    const vy0 = Math.max(cy2, viewY), vy1 = Math.min(cy2 + 18, viewY + viewH);
+    ctx.strokeRect(cx + 0.3, cy2 + 0.3, cellW - 2.6, 16.4);
+    ctx.drawImage(getItemSprite(item), cx + 1.5, cy2 + 1.5, 13, 13);
+    txt(fitText(item.name, cellW - 18, 4.6), cx + 16, cy2 + 2, 4.6, RAR[item.rarity].col);
+    txt(fitText(itemStatText(item, c.id), cellW - 18, 3.9, '600'), cx + 16, cy2 + 9.5, 3.9, '#a89cc8', 'left', '600');
+    if (item.isNew) drawNewBadge(cx + cellW - 16, cy2 + 1, 5.6);
+    const vy0 = Math.max(cy2, viewY), vy1 = Math.min(cy2 + 17, viewY + viewH);
     if (vy1 - vy0 >= 4) IN.hot.push({ id: 'equipItem', x: cx, y: vy0, w: cellW - 2, h: vy1 - vy0, data: item.uid });
   }
   ctx.restore();
-  // ── 스크롤 영역 끝 ──
-  // 스크롤로 가려진 버튼은 클릭되지 않게 정리 (보이는 부분에만 반응)
   for (let i = IN.hot.length - 1; i >= scrollHotFrom; i--) {
     const hb = IN.hot[i];
     if (hb.y < viewY - 0.5 || hb.y + hb.h > viewY + viewH + 0.5) IN.hot.splice(i, 1);
   }
-
-  // 스크롤 막대
   if (UI.charScrollMax > 0) {
-    const trackH = viewH - 2, tx = px + pw - 4;
-    ctx.fillStyle = 'rgba(255,255,255,0.07)';
-    ctx.fillRect(tx, viewY + 1, 2, trackH);
+    const trackH = viewH - 2, tx2 = px + pw - 4;
+    ctx.fillStyle = 'rgba(255,255,255,0.07)'; ctx.fillRect(tx2, viewY + 1, 2, trackH);
     const thumbH = Math.max(8, trackH * viewH / contentH);
     const thumbY = viewY + 1 + (trackH - thumbH) * (UI.charScroll / UI.charScrollMax);
-    ctx.fillStyle = 'rgba(200,180,255,0.55)';
-    ctx.fillRect(tx, thumbY, 2, thumbH);
+    ctx.fillStyle = 'rgba(200,180,255,0.55)'; ctx.fillRect(tx2, thumbY, 2, thumbH);
   }
-
-  // 푸터: 페이지 이동 + 안내
-  const fy = py + ph - 15;
-  btn('iprev', px + 6, fy, 20, 12, '<', { size: 6, disabled: UI.charPage <= 0 });
-  txtC((UI.charPage + 1) + '/' + pages, px + 38, fy + 2, 5.5, '#a89cc8', '600');
-  btn('inext', px + 52, fy, 20, 12, '>', { size: 6, disabled: UI.charPage >= pages - 1 });
-  const hint = UI.charScrollMax > 0 ? '휠·드래그로 스크롤' : '아이템을 누르면 장착';
-  txtC(hint, px + pw / 2 + 16, fy + 2, 5, '#7a7098', '600');
+  const fy = py + ph - 14;
+  btn('iprev', px + 6, fy, 18, 11, '<', { size: 5.5, disabled: UI.charPage <= 0 });
+  txtC((UI.charPage + 1) + '/' + pages, px + 32, fy + 2, 5.2, '#a89cc8', '600');
+  btn('inext', px + 46, fy, 18, 11, '>', { size: 5.5, disabled: UI.charPage >= pages - 1 });
+  txtC(UI.charScrollMax > 0 ? '휠·드래그로 스크롤 · 아이템을 누르면 장착' : '아이템을 누르면 장착', px + pw / 2 + 18, fy + 2, 4.6, '#7a7098', '600');
 }
 
 /* ═════════ 모루 ═════════ */
 function drawForge() {
   const W = V.w, H = V.h;
-  ctx.fillStyle = 'rgba(6,4,12,0.86)'; ctx.fillRect(0, 0, W, H);
-  const pw = Math.min(W - 8, 360), ph = Math.min(H - 8, 310);
+  ctx.fillStyle = 'rgba(6,4,12,0.88)'; ctx.fillRect(0, 0, W, H);
+  const pw = Math.min(W - 8, 400), ph = Math.min(H - 8, 320);
   const px = Math.round((W - pw) / 2), py = Math.round((H - ph) / 2);
   UI.overlayRect = { x: px, y: py, w: pw, h: ph };
   panel(px, py, pw, ph);
-  const narrow = pw < 280;
-  txt('장비 합성', px + 8, py + 5, 9, '#ffd76a');
-  btn('close', px + pw - 18, py + 4, 14, 12, 'X', { bg: '#3a2030', border: '#a06a80' });
-  txt(fitText('같은 등급 장비 2개를 합성하면 상위 등급!', pw - 80, 5.5, '600'), px + 8, py + 17, 5.5, '#c0b8d4', 'left', '600');
-  txt('대성공 ' + Math.round(fuseGreatChance() * 100) + '%', px + pw - 8, py + 17, 5.5, '#ffd76a', 'right');
+  const narrow = pw < 300;
+  txt('장비 합성', px + 8, py + 4, 8.5, '#ffd76a');
+  btn('close', px + pw - 18, py + 3, 14, 12, 'X', { bg: '#3a2030', border: '#a06a80' });
+  const selA = G.forgeSel[0] ? SAVE.inv.find(x => x.uid === G.forgeSel[0]) : null;
+  const selB = G.forgeSel[1] ? SAVE.inv.find(x => x.uid === G.forgeSel[1]) : null;
+  const pairOk = selA && selB && selA.uid !== selB.uid && selA.rarity === selB.rarity && selA.rarity < 5;
+  const rar = pairOk ? selA.rarity : 0;
+  const rate = fuseRate(rar), greatP = fuseGreatChance();
+  const blessed = SAVE.blessing || 0;
+  txtC('같은 등급 · 같은 슬롯 2개를 합성', px + pw / 2, py + 15, 5, '#c0b8d4', '600');
   // 선택 슬롯 2개
-  const sy = py + 25;
-  const sw = narrow ? Math.floor((pw - 16 - 4) / 2) : 54;
+  const sy = py + 22;
+  const sw = narrow ? Math.floor((pw - 16 - 4) / 2) : 56;
   for (let i = 0; i < 2; i++) {
     const sx = px + 8 + i * (sw + 4);
     panel(sx, sy, sw, 26, { bg: 'rgba(24,20,36,0.9)', border: '#3a3450', inner: false });
-    const sel = G.forgeSel[i] ? SAVE.inv.find(x => x.uid === G.forgeSel[i]) : null;
+    const sel = i === 0 ? selA : selB;
     if (sel) {
-      ctx.drawImage(getWeaponSpriteO(sel.type, sel.rarity, sel.awaken), sx + 2, sy + 4, 16, 16);
-      txt(fitText(sel.name, sw - 22, 5), sx + 20, sy + 4, 5, RAR[sel.rarity].col);
-      txt('+' + sel.atk, sx + 20, sy + 12, 5, '#e8e0f4');
+      ctx.drawImage(getItemSpriteO(sel), sx + 2, sy + 4, 16, 16);
+      txt(fitText(sel.name, sw - 22, 4.6), sx + 20, sy + 3, 4.6, RAR[sel.rarity].col);
+      txt((sel.slot === 'weapon' ? '+' + sel.atk : sel.slot === 'armor' ? '+' + sel.hp + 'HP' : '+' + Math.round((sel.val || 0) * 100) + '%'), sx + 20, sy + 11, 4.6, '#e8e0f4');
+      txt(SLOT_NAME[itemSlotOf(sel)], sx + 20, sy + 18, 4.2, '#8a80a8', 'left', '600');
     } else {
-      txtC('비어있음', sx + sw / 2, sy + 9, 5, '#6f6488', '600');
+      txtC('비어있음', sx + sw / 2, sy + 9, 4.8, '#6f6488', '600');
     }
   }
-  const canFuse = G.forgeSel.length === 2 && (() => {
-    const a = SAVE.inv.find(x => x.uid === G.forgeSel[0]), b = SAVE.inv.find(x => x.uid === G.forgeSel[1]);
-    return a && b && a.rarity === b.rarity && a.rarity < 5;
-  })();
+  // 확률 표시
+  const rx0 = px + 8 + (sw + 4) * 2 + (narrow ? 0 : 4);
+  if (!narrow) {
+    txt('성공 ' + Math.round(rate * 100) + '%', rx0, sy + 2, 5.4, '#8fdc6a');
+    txt('대성공 ' + Math.round(greatP * 100) + '%', rx0, sy + 10, 5.4, '#ffd76a');
+    txt('실패 ' + Math.round(Math.max(0, 1 - rate) * 100) + '%', rx0, sy + 18, 5.4, '#ff8a8a');
+  }
+  // 합성 버튼
   let listY;
   if (narrow) {
-    const by = sy + 30;
-    btn('fuse', px + 8, by, 60, 15, '합성', { size: 6.5, disabled: !canFuse, bg: '#3a2a12', border: canFuse ? '#ffb84a' : '#5a4a30', col: '#ffe0a0' });
-    btn('clear', px + 72, by, 44, 15, '비우기', { size: 5.5 });
-    listY = by + 21;
+    const by = sy + 29;
+    btn('fuse', px + 8, by, 58, 13, '합성', { size: 6, disabled: !pairOk, bg: '#3a2a12', border: pairOk ? '#ffb84a' : '#5a4a30', col: '#ffe0a0' });
+    txt('성공 ' + Math.round(rate * 100) + '% · 대성공 ' + Math.round(greatP * 100) + '%', px + 70, by + 1, 4.6, '#8fdc6a');
+    txt('실패 ' + Math.round(Math.max(0, 1 - rate) * 100) + '% · 재료 1개만 소실', px + 70, by + 7, 4.4, '#ff9a9a', 'left', '600');
+    btn('clear', px + pw - 50, by, 44, 13, '비우기', { size: 5.2 });
+    listY = by + 18;
   } else {
-    btn('fuse', px + 132, sy + 6, 60, 15, '합성', { size: 6.5, disabled: !canFuse, bg: '#3a2a12', border: canFuse ? '#ffb84a' : '#5a4a30', col: '#ffe0a0' });
-    btn('clear', px + 196, sy + 6, 40, 15, '비우기', { size: 5.5 });
-    listY = sy + 32;
+    btn('fuse', px + 8 + (sw + 4) * 2 + 60, sy + 4, 56, 14, '합성', { size: 6.2, disabled: !pairOk, bg: '#3a2a12', border: pairOk ? '#ffb84a' : '#5a4a30', col: '#ffe0a0' });
+    btn('clear', px + 8 + (sw + 4) * 2 + 120, sy + 4, 40, 14, '비우기', { size: 5 });
+    listY = sy + 30;
   }
-  // 인벤토리
+  // 연성 축복 스택
+  if (blessed > 0) {
+    txt('연성 축복 ×' + blessed + '  (성공률 +' + blessed * 5 + '%)', px + 8, listY - 8, 4.8, '#ffb84a', 'left', '600');
+  }
+  // 인벤토리 (슬롯 필터)
+  const tabs = [['all', '전체'], ['weapon', '무기'], ['armor', '방어구'], ['accessory', '장신구']];
+  const tabW = (pw - 12) / tabs.length;
+  const tabY = listY - (blessed > 0 ? 0 : 2);
+  tabs.forEach((tb, i) => {
+    const on = (UI.forgeTab || 'all') === tb[0];
+    const xx = px + 6 + i * tabW;
+    ctx.fillStyle = on ? 'rgba(120,90,200,0.32)' : 'rgba(24,20,36,0.9)';
+    ctx.fillRect(xx, tabY, tabW - 2, 9);
+    txtC(tb[1], xx + (tabW - 2) / 2, tabY + 2.2, 4.4, on ? '#f0e8ff' : '#8a80a8');
+    IN.hot.push({ id: 'forgeTab', x: xx, y: tabY, w: tabW - 2, h: 9, data: tb[0] });
+  });
+  const items = SAVE.inv.filter(it => (UI.forgeTab || 'all') === 'all' ? true : itemSlotOf(it) === UI.forgeTab);
   const cols = narrow ? 4 : 6;
-  const rowsN = Math.max(1, Math.floor((py + ph - 16 - 2 - listY) / 22));
+  const rowsN = Math.max(1, Math.floor((py + ph - 16 - 2 - (tabY + 11)) / 21));
   const cellW = (pw - 12) / cols;
   const perPage = cols * rowsN;
-  const pages = Math.max(1, Math.ceil(SAVE.inv.length / perPage));
+  const pages = Math.max(1, Math.ceil(items.length / perPage));
   UI.forgePage = clamp(UI.forgePage || 0, 0, pages - 1);
-  const start = UI.forgePage * perPage;
+  const startI = UI.forgePage * perPage;
   for (let i = 0; i < perPage; i++) {
-    const it = SAVE.inv[start + i];
+    const it = items[startI + i];
     if (!it) continue;
     const cx = px + 6 + (i % cols) * cellW;
-    const cy = listY + Math.floor(i / cols) * 22;
+    const cy = tabY + 11 + Math.floor(i / cols) * 19;
     const sel = G.forgeSel.includes(it.uid);
-    ctx.fillStyle = sel ? hexA(RAR[it.rarity].col, 0.22) : 'rgba(20,18,30,0.92)';
-    ctx.fillRect(cx, cy, cellW - 3, 20);
+    ctx.fillStyle = sel ? hexA(RAR[it.rarity].col, 0.24) : 'rgba(20,18,30,0.92)';
+    ctx.fillRect(cx, cy, cellW - 3, 17);
     ctx.strokeStyle = sel ? RAR[it.rarity].col : '#332c48';
     ctx.lineWidth = sel ? 1 : 0.6;
-    ctx.strokeRect(cx + 0.3, cy + 0.3, cellW - 3.6, 19.4);
-    ctx.drawImage(getWeaponSprite(it.type, it.rarity, it.awaken), cx + 2, cy + 3, 14, 14);
-    txt('+' + it.atk, cx + 17, cy + 3, 5.5, RAR[it.rarity].col);
-    txt(fitText(WTYPE[it.type].name, cellW - 20, 4.5, '600'), cx + 17, cy + 11, 4.5, '#a89cc8', 'left', '600');
-    IN.hot.push({ id: 'forgeItem', x: cx, y: cy, w: cellW - 3, h: 20, data: it.uid });
+    ctx.strokeRect(cx + 0.3, cy + 0.3, cellW - 3.6, 16.4);
+    ctx.drawImage(getItemSprite(it), cx + 1.5, cy + 1.5, 13, 13);
+    txt(fitText(it.name, cellW - 19, 4.2), cx + 16, cy + 2, 4.2, RAR[it.rarity].col);
+    txt(SLOT_NAME[itemSlotOf(it)].slice(0, 2) + (it.slot === 'weapon' ? ' +' + it.atk : it.slot === 'armor' ? ' +' + it.hp : ' +' + Math.round((it.val || 0) * 100) + '%'), cx + 16, cy + 9.5, 3.9, '#a89cc8', 'left', '600');
+    if (it.isNew) drawNewBadge(cx + cellW - 16, cy + 1, 5.2);
+    IN.hot.push({ id: 'forgeItem', x: cx, y: cy, w: cellW - 3, h: 17, data: it.uid });
   }
-  btn('fprev', px + 6, py + ph - 16, 20, 12, '<', { size: 6, disabled: UI.forgePage <= 0 });
-  txtC((UI.forgePage + 1) + '/' + pages + ' · ' + SAVE.inv.length + '개', px + 52, py + ph - 14, 5.5, '#a89cc8', '600');
-  btn('fnext', px + 74, py + ph - 16, 20, 12, '>', { size: 6, disabled: UI.forgePage >= pages - 1 });
-  btn('selldup', px + pw - 84, py + ph - 16, 78, 12, '같은 등급 자동선택', { size: 4.8 });
+  btn('fprev', px + 6, py + ph - 15, 18, 11, '<', { size: 5.5, disabled: UI.forgePage <= 0 });
+  txtC((UI.forgePage + 1) + '/' + pages + ' · ' + items.length + '개', px + 48, py + ph - 13, 5, '#a89cc8', '600');
+  btn('fnext', px + 66, py + ph - 15, 18, 11, '>', { size: 5.5, disabled: UI.forgePage >= pages - 1 });
+  btn('selldup', px + pw - 84, py + ph - 15, 78, 11, '같은 등급 자동선택', { size: 4.4 });
   if (G.forgeResult) {
     const r = G.forgeResult;
-    const rx = (W - 150) / 2, ry = H * 0.5 - 26;
+    const rw = 170, rh = 58;
+    const rx = (W - rw) / 2, ry = H * 0.5 - rh / 2;
     ctx.globalAlpha = Math.min(1, r.t * 4);
-    panel(rx, ry, 150, 52, { bg: 'rgba(14,10,22,0.98)', border: RAR[r.item.rarity].col });
-    txtC(r.great ? '대성공!' : '합성 성공', W / 2, ry + 5, 8, r.great ? '#ffe27a' : '#a8e0ff');
-    ctx.drawImage(getWeaponSprite(r.item.type, r.item.rarity, r.item.awaken), W / 2 - 8, ry + 16, 16, 16);
-    txtC(r.item.name, W / 2, ry + 34, 6, RAR[r.item.rarity].col);
+    panel(rx, ry, rw, rh, { bg: 'rgba(14,10,22,0.98)', border: r.fail ? '#ff8a8a' : RAR[(r.item || { rarity: 0 }).rarity].col });
+    txtC(r.fail ? '합성 실패…' : (r.great ? '대성공!' : '합성 성공'), W / 2, ry + 4, 8, r.fail ? '#ff9a9a' : (r.great ? '#ffe27a' : '#a8e0ff'));
+    if (r.fail) {
+      ctx.drawImage(getItemSprite(r.keep), W / 2 - 26, ry + 16, 15, 15);
+      txtC('재료 1개만 소실 · 연성 축복 +' + (r.blessing || 1) + ' (성공률 +' + (r.blessing || 1) * 5 + '%)', W / 2, ry + 33, 4.8, '#ffd76a', '600');
+    } else if (r.item) {
+      ctx.drawImage(getItemSprite(r.item), W / 2 - 8, ry + 15, 16, 16);
+      txtC(r.item.name, W / 2, ry + 33, 5.6, RAR[r.item.rarity].col);
+      txtC(r.item.starFor ? '★전용 무기 변환!' : itemStatText(r.item), W / 2, ry + 43, 4.6, '#c0b8d4', '600');
+    }
     ctx.globalAlpha = 1;
   }
 }
@@ -1477,40 +1984,93 @@ function drawBanner() {
 /* ═════════ 궁극기 배너 · 스테이지 클리어 보상 · 전술 선택 카드 ═════════ */
 function drawUltBanner() {
   const b = G.ultBanner; if (!b) return;
-  const W = V.w;
+  const W = V.w, H = V.h;
   const t = b.t, dur = b.dur || 1.35;
-  const a = t < 0.1 ? t / 0.1 : Math.max(0, Math.min(1, (dur - t) / 0.32));
-  const k = clamp(t / 0.16, 0, 1);
-  const cy = LAYOUT.field.y + LAYOUT.field.h * 0.42;
-  const bandH = b.side === 'ally' ? 34 : 24;
+  const a = t < 0.08 ? t / 0.08 : Math.max(0, Math.min(1, (dur - t) / 0.26));
+  const role = b.role || 'warrior';
+  const conf = CUTIN_ROLE[role] || CUTIN_ROLE.warrior;
+  const c = CH_BY_ID[b.charId];
+  const col = b.col || '#ffd76a';
+  const f = LAYOUT.field;
   ctx.save();
   ctx.globalAlpha = Math.max(0, a);
-  const g = ctx.createLinearGradient(0, cy - bandH / 2, W, cy + bandH / 2);
-  g.addColorStop(0, hexA(b.col, 0)); g.addColorStop(0.5, hexA(b.col, 0.28)); g.addColorStop(1, hexA(b.col, 0));
-  ctx.fillStyle = g; ctx.fillRect(-20, cy - bandH / 2, W + 40, bandH);
-  ctx.fillStyle = hexA(b.col, 0.85); ctx.fillRect(0, cy - bandH / 2, W, 0.9); ctx.fillRect(0, cy + bandH / 2, W, 0.9);
-  ctx.globalAlpha = Math.max(0, a) * (1 - k * 0.5) * 0.6;
-  ctx.strokeStyle = b.col; ctx.lineWidth = 1.6;
-  ctx.beginPath(); ctx.moveTo(-10, cy + 12); ctx.lineTo(W + 10, cy - 14); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(-10, cy - 8); ctx.lineTo(W + 10, cy + 8); ctx.stroke();
-  ctx.globalAlpha = Math.max(0, a);
-  const nameSize = W < 240 ? 5.5 : 6.5;
-  txtC('『' + b.charName + '』', W / 2, cy - 16, nameSize, lighten(b.col, 0.55));
-  const big = W < 240 ? 13 : 16;
-  const sc = 1 + (1 - k) * 0.85;
-  ctx.save();
-  ctx.translate(W / 2, cy - 5);
-  ctx.scale(sc, sc);
-  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-  ctx.font = '900 ' + big + 'px ' + FONT_STACK;
-  ctx.lineJoin = 'round';
-  ctx.lineWidth = 2.6; ctx.strokeStyle = 'rgba(10,6,20,0.95)';
-  ctx.strokeText(b.skill, 0, 0);
-  const grad = ctx.createLinearGradient(0, 0, 0, big);
-  grad.addColorStop(0, '#ffffff'); grad.addColorStop(0.5, lighten(b.col, 0.45)); grad.addColorStop(1, b.col);
-  ctx.fillStyle = grad; ctx.fillText(b.skill, 0, 0);
-  ctx.restore();
-  txtC(b.side === 'ally' ? '궁극기 발동!' : '적 궁극기!', W / 2, cy + 12, 5.5, b.side === 'ally' ? '#ffe27a' : '#ff9a9a');
+  // ── 역할별 배경 연출 ──
+  if (role === 'assassin') {
+    // 순간 암전 + X자 크로스
+    ctx.fillStyle = 'rgba(4,2,8,' + (0.62 * Math.min(1, t * 6)) + ')';
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'lighter';
+    const kk = clamp(t / 0.22, 0, 1);
+    for (const sgn of [-1, 1]) {
+      ctx.strokeStyle = hexA(col, 0.85 * (1 - kk * 0.35));
+      ctx.lineWidth = 5 * (1 - kk * 0.4);
+      ctx.beginPath();
+      ctx.moveTo(-20, H * 0.5 - sgn * 90 - kk * 20);
+      ctx.lineTo(W + 20, H * 0.5 + sgn * 90 - kk * 20);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,' + (0.9 * (1 - kk * 0.3)) + ')';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(-20, H * 0.5 - sgn * 88); ctx.lineTo(W + 20, H * 0.5 + sgn * 88); ctx.stroke();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  } else if (role === 'mage') {
+    // 화면 중앙 배경에 거대하게 비침 + 마법진
+    ctx.globalCompositeOperation = 'lighter';
+    const gr = ctx.createRadialGradient(W / 2, f.y + f.h * 0.45, 6, W / 2, f.y + f.h * 0.45, W * 0.62);
+    gr.addColorStop(0, hexA(col, 0.42 * a)); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'source-over';
+  } else if (role === 'healer') {
+    ctx.globalCompositeOperation = 'lighter';
+    for (const a2 of aliveOf(G.battle || { units: [] }, 'ally')) {
+      const gg = ctx.createLinearGradient(a2.x, f.y, a2.x, a2.y);
+      gg.addColorStop(0, hexA('#fff7c0', 0.32 * a)); gg.addColorStop(1, hexA(col, 0));
+      ctx.fillStyle = gg; ctx.fillRect(a2.x - 6, f.y, 12, Math.max(2, a2.y - f.y));
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  // ── 캐릭터 일러스트 (역할별 위치) ──
+  const side = conf.side;
+  const img = cutinMasked(b.charId, side === 'left' ? 'left' : side === 'center' ? 'center' : 'right');
+  if (img) {
+    const iw = Math.max(140, Math.min(W * 0.66, 280)) * conf.scale;
+    const ih = iw * 0.5625;
+    let ix, iy;
+    const slide = (1 - Math.min(1, t / 0.24));
+    if (side === 'right') { ix = W - iw * 0.72 + slide * iw * 0.6; iy = f.y + f.h * conf.y - ih * 0.55; }
+    else if (side === 'left') { ix = -iw * 0.28 - slide * iw * 0.6; iy = f.y + f.h * conf.y - ih * 0.55; }
+    else if (side === 'topRight') { ix = W - iw * 0.82 + slide * iw * 0.5; iy = f.y - ih * 0.12 + slide * -8; }
+    else if (side === 'topCenter') { ix = (W - iw) / 2; iy = f.y - ih * 0.3 - slide * 20; }
+    else { ix = (W - iw) / 2; iy = f.y + f.h * conf.y - ih * 0.5; }
+    ctx.save();
+    ctx.translate(ix + iw / 2, iy + ih / 2);
+    ctx.rotate(conf.rot || 0);
+    ctx.globalAlpha = Math.max(0, a) * (side === 'center' ? 0.92 : 1);
+    ctx.drawImage(img, -iw / 2, -ih / 2, iw, ih);
+    // 발광 하이라이트 (lighter)
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = Math.max(0, a) * 0.18;
+    ctx.drawImage(img, -iw / 2, -ih / 2, iw, ih);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.restore();
+  }
+  // ── 스킬명 (얇게, 우하단 흐르는 텍스트) ──
+  const nameCol = lighten(col, 0.55);
+  const nx = side === 'left' ? W * 0.12 : W * 0.88;
+  const ny = f.y + f.h * 0.8;
+  ctx.globalAlpha = Math.max(0, a) * 0.95;
+  ctx.textAlign = side === 'left' ? 'left' : 'right';
+  ctx.textBaseline = 'top';
+  ctx.font = '900 ' + (W < 300 ? 9 : 12) + 'px ' + FONT_STACK;
+  ctx.lineWidth = 2.2; ctx.strokeStyle = 'rgba(8,4,16,0.92)'; ctx.lineJoin = 'round';
+  const skillName = (b.skill || '') + '!';
+  ctx.strokeText(skillName, nx, ny);
+  const g3 = ctx.createLinearGradient(0, ny, 0, ny + 14);
+  g3.addColorStop(0, '#ffffff'); g3.addColorStop(0.6, nameCol); g3.addColorStop(1, col);
+  ctx.fillStyle = g3; ctx.fillText(skillName, nx, ny);
+  ctx.font = 'bold 6px ' + FONT_STACK;
+  ctx.fillStyle = lighten(col, 0.3);
+  ctx.fillText('『' + (b.charName || '') + '』 궁극기', nx, ny + (W < 300 ? 10 : 14));
   ctx.restore();
 }
 function drawChestMini(cx, cy, col) {
@@ -1648,20 +2208,14 @@ function drawBattleScene() {
 
 /* ═════════ 클릭 처리 ═════════ */
 function isOverlayOpen() {
-  return !!(G.measure || G.recruitChar || G.rosterOpen || G.screen === 'roster' || G.screen === 'forge' || G.screen === 'arena');
+  return !!(G.rosterOpen || G.screen === 'roster' || G.screen === 'forge' || G.screen === 'arena' || G.gacha);
 }
 function isScrollOverlay() {
   return !!(G.screen === 'roster' && G.selectedChar && !G.rosterOpen && !G.recruitChar && !G.measure);
 }
 function handleOverlayClick(p) {
-  if (G.measure) return true;                 // 공명 연출 중에는 배경 클릭 무시
-  if (!isOverlayOpen()) {
-    if (G.tactical) return true;              // 전술 보상 카드는 카드를 눌러야 선택됨
-    if (G.clearPopup) { G.clearPopup = null; SFX.tap(); return true; }
-  }
-  if (G.recruitChar) {                        // 영입 확인창: 바깥 클릭 = 취소
-    const r = UI.overlayRect;
-    if (r && (p.x < r.x || p.x > r.x + r.w || p.y < r.y || p.y > r.y + r.h)) { G.recruitChar = null; SFX.tap(); }
+  if (G.gacha) {                                // 소환 결과: 확인을 눌러야 닫힘
+    if (G.gacha.t > 0.5) { G.gacha = null; SFX.tap(); }
     return true;
   }
   if (!isOverlayOpen()) return false;
@@ -1671,7 +2225,8 @@ function handleOverlayClick(p) {
   return true;                                 // 창 안쪽 빈 곳 클릭은 전장/벤치로 통과시키지 않는다
 }
 function closeCurrentOverlay() {
-  if (G.recruitChar) { G.recruitChar = null; SFX.tap(); return; }
+  if (G.gacha) { G.gacha = null; SFX.tap(); return; }
+  if (G.audioOpen) { G.audioOpen = false; SFX.tap(); return; }
   if (G.rosterOpen) { G.rosterOpen = false; G.screen = 'battle'; G.selectedChar = null; G.charFromRoster = false; SFX.tap(); return; }
   if (G.screen === 'roster') {
     // 캐릭터 상세 닫기 — 로스터에서 열었으면 로스터로, 벤치/전장에서 열었으면 전장으로
@@ -1715,6 +2270,7 @@ function onFieldClick(p) {
   }
 }
 function openChar(charId, fromRoster) {
+  if (SAVE.newChars[charId]) { SAVE.newChars[charId] = 0; writeSave(); }
   G.screen = 'roster';
   G.selectedChar = charId;
   G.rosterOpen = false;
@@ -1771,7 +2327,7 @@ function onUIClick(b) {
   if (!b) return;
   if (b.disabled) { SFX.deny(); return; }
   const id = b.id, d = b.data;
-  // 캐릭터별 동적 버튼 id (deploy_<id>, release_<id>, unequip_<id>)
+  if (id.indexOf('ult_') === 0) { fireUlt(id.slice(4)); return; }
   if (id.indexOf('deploy_') === 0) { toggleDeploy(id.slice(7)); return; }
   if (id.indexOf('release_') === 0) {
     const cid = id.slice(8);
@@ -1781,45 +2337,74 @@ function onUIClick(b) {
     return;
   }
   if (id.indexOf('unequip_') === 0) {
-    equipTo(id.slice(8), null);
+    const rest = id.slice(8);
+    const k = rest.lastIndexOf('_');
+    const cid = k > 0 ? rest.slice(0, k) : rest;
+    const slot = k > 0 ? rest.slice(k + 1) : undefined;
+    equipTo(cid, null, slot);
     SFX.tap();
     refreshBattleTeam();
     return;
   }
   switch (id) {
-    case 'forge': G.screen = 'forge'; G.rosterOpen = false; G.selectedChar = null; G.charFromRoster = false; UI.forgePage = 0; break;
-    case 'roster': G.rosterOpen = true; G.screen = 'battle'; G.selectedChar = null; G.charFromRoster = false; break;
-    case 'recruitChar': G.recruitChar = d; break;
-    case 'recruitNo': G.recruitChar = null; break;
-    case 'recruitHere': G.recruitChar = G.selectedChar; break;
-    case 'recruitGo': {
-      const cid = G.recruitChar;
-      G.recruitChar = null;
-      if (cid) { G.rosterOpen = false; G.selectedChar = null; G.screen = 'battle'; startRecruit(cid); }
+    case 'audioPanel': G.audioOpen = !G.audioOpen; SFX.tap(); break;
+    case 'audioClose': G.audioOpen = false; SFX.tap(); break;
+    case 'mute': SFX.toggle(); SFX.tap(); break;
+    case 'volStep': SFX.setVolume((d || 0) / 100); SFX.tap(); break;
+    case 'autoUlt': SAVE.autoUlt = !SAVE.autoUlt; writeSave(); SFX.tap(); msg(SAVE.autoUlt ? '자동 궁극기 ON' : '자동 궁극기 OFF', SAVE.autoUlt ? '#8fdc6a' : '#9fd0ff', SAVE.autoUlt ? '게이지 100%면 자동 발동' : '게이지를 눌러 직접 발동'); break;
+    case 'autoEquip':
+      SAVE.autoEquip = !SAVE.autoEquip; writeSave(); SFX.tap();
+      if (SAVE.autoEquip) { const n = autoEquipBestAll(); refreshBattleTeam(); msg('자동 장착 ON', '#8fdc6a', n ? n + '개 슬롯 자동 장착' : '더 좋은 장비가 나오면 자동 장착'); }
+      else msg('자동 장착 OFF', '#9fd0ff');
       break;
-    }
-    case 'measureOk': {
-      const cid = G.measure ? G.measure.charId : null;
-      const grade = G.measure ? G.measure.grade : null;
-      G.measure = null;
-      if (cid && grade != null) {
-        msg(CH_BY_ID[cid].name + ' 영입!', GRADES[grade].col, '공명 등급 ' + GRADES[grade].l);
-        if (!G.battle || G.battle.mode !== 'stage') startBattle('stage');
-        else refreshBattleTeam();
-      }
+    case 'autoDeploy':
+      SAVE.autoDeploy = !SAVE.autoDeploy; writeSave(); SFX.tap();
+      if (SAVE.autoDeploy) { const n = autoDeployBest(); refreshBattleTeam(); msg('자동 편성 ON', '#8fdc6a', n ? n + '명 자동 교체' : '더 강한 캐릭터가 나오면 자동 교체'); }
+      else msg('자동 편성 OFF', '#9fd0ff');
       break;
-    }
-    case 'arena': G.screen = 'arena'; G.rosterOpen = false; G.selectedChar = null; break;
+    case 'summon': G.rosterOpen = true; G.screen = 'battle'; G.selectedChar = null; SFX.tap(); break;
+    case 'summon1': doSummon(1); break;
+    case 'summon10': doSummon(10); break;
+    case 'summonTicket':
+      if ((SAVE.tickets || 0) > 0) {
+        SAVE.tickets--; writeSave();
+        const r = rollSummonOne();
+        autoDeployChar(r.charId); writeSave(); refreshBattleTeam();
+        G.gacha = { results: [r], t: 0, cost: 0, n: 1 };
+        SFX.recruitReveal(r.grade >= 4);
+      } else { SFX.deny(); }
+      break;
+    case 'gachaOk': G.gacha = null; SFX.tap(); break;
+    case 'gachaAgain':
+      if (G.gacha && G.gacha.n > 1) doSummon(10); else doSummon(1);
+      break;
+    case 'slotTab': UI.slotTab = d; UI.charPage = 0; UI.charScroll = 0; SFX.tap(); break;
+    case 'forgeTab': UI.forgeTab = d; UI.forgePage = 0; SFX.tap(); break;
+    case 'charLocked': SFX.deny(); { const c = CH_BY_ID[d]; msg('아직 만나지 못한 영웅', '#8a7ab0', c ? ('“' + (c.hint || '영혼의 공명으로 만날 수 있습니다') + '”') : ''); } break;
+    case 'forge': G.screen = 'forge'; G.rosterOpen = false; G.selectedChar = null; G.charFromRoster = false; UI.forgePage = 0; SFX.tap(); break;
+    case 'roster': G.rosterOpen = true; G.screen = 'battle'; G.selectedChar = null; G.charFromRoster = false; SFX.tap(); break;
+    case 'arena': G.screen = 'arena'; G.rosterOpen = false; G.selectedChar = null; SFX.tap(); break;
     case 'speed': toggleSpeed(); break;
     case 'close': closeCurrentOverlay(); break;
     case 'charSlot': openChar(d, !!b.fromRoster); break;
-    case 'equipItem': equipTo(G.selectedChar, d); SFX.equip(); msg('장착 완료', '#8fdc6a'); refreshBattleTeam(); break;
+    case 'equipItem': {
+      const it = SAVE.inv.find(x => x.uid === d);
+      equipTo(G.selectedChar, d, it ? itemSlotOf(it) : 'weapon');
+      SFX.equip(); msg('장착 완료', '#8fdc6a', it ? itemStatText(it, G.selectedChar) : '');
+      refreshBattleTeam();
+      break;
+    }
     case 'iprev': UI.charPage = Math.max(0, UI.charPage - 1); UI.charScroll = 0; SFX.tap(); break;
     case 'inext': UI.charPage++; UI.charScroll = 0; SFX.tap(); break;
     case 'forgeItem': {
       const i = G.forgeSel.indexOf(d);
       if (i >= 0) G.forgeSel.splice(i, 1);
-      else { G.forgeSel.push(d); if (G.forgeSel.length > 2) G.forgeSel.shift(); }
+      else {
+        const it = SAVE.inv.find(x => x.uid === d);
+        G.forgeSel.push(d);
+        if (G.forgeSel.length > 2) G.forgeSel.shift();
+        if (it) it.isNew = false;
+      }
       SFX.tap();
       break;
     }
@@ -1832,10 +2417,10 @@ function onUIClick(b) {
     }
     case 'selldup': {
       const counts = {};
-      for (const it of SAVE.inv) counts[it.rarity] = (counts[it.rarity] || 0) + 1;
-      for (let r = 0; r < 5; r++) {
-        if ((counts[r] || 0) >= 2) {
-          const two = SAVE.inv.filter(i => i.rarity === r).slice(0, 2);
+      for (const it of SAVE.inv) { const k = itemSlotOf(it) + ':' + it.rarity; counts[k] = (counts[k] || 0) + 1; }
+      for (const k in counts) {
+        if (counts[k] >= 2) {
+          const two = SAVE.inv.filter(i => itemSlotOf(i) + ':' + i.rarity === k).slice(0, 2);
           G.forgeSel = two.map(i => i.uid);
           break;
         }
@@ -1856,26 +2441,6 @@ function onUIClick(b) {
       break;
     }
     case 'resultOk': leaveArena(); SFX.tap(); break;
-    case 'clearOk': G.clearPopup = null; SFX.tap(); break;
-    case 'tacticalPick': {
-      if (!G.tactical) break;
-      const tc = G.tactical;
-      const idx = (typeof d === 'number') ? d : 0;
-      applyTacticalChoice(tc.choices[idx], false);
-      if (SFX.cardPick) SFX.cardPick();
-      G.tactical = null;
-      break;
-    }
-    case 'autoRewardToggle':
-      SAVE.autoReward = !SAVE.autoReward; writeSave(); SFX.tap();
-      msg(SAVE.autoReward ? '전술 보상 자동 선택 ON' : '전술 보상 수동 선택', SAVE.autoReward ? '#8fdc6a' : '#9fd0ff', SAVE.autoReward ? '1.2초 뒤 가장 좋은 카드 자동 선택' : '카드를 직접 눌러 선택');
-      break;
-    case 'recruitTicket': {
-      const cid2 = G.recruitChar;
-      G.recruitChar = null;
-      if (cid2) { G.rosterOpen = false; G.selectedChar = null; G.screen = 'battle'; startRecruit(cid2, true); }
-      break;
-    }
   }
 }
 function toggleDeploy(charId) {
@@ -1901,7 +2466,9 @@ function update(dt) {
     G.measure.t += dt;
     if (G.measure.phase === 'charge' && G.measure.t > 1.7) finishMeasure();
   }
-  if (G.forgeResult) { G.forgeResult.t += dt; if (G.forgeResult.t > 2.2) G.forgeResult = null; }
+  if (G.forgeResult) { G.forgeResult.t += dt; if (G.forgeResult.t > 2.6) G.forgeResult = null; }
+  if (G.gacha) G.gacha.t += dt;
+  if (G.zoomPulse > 0) G.zoomPulse = Math.max(0, G.zoomPulse - dt * 2.6);
   if (G.shake > 0) G.shake = Math.max(0, G.shake - dt * 12);
   if (G.dim > 0) G.dim = Math.max(0, G.dim - dt * 1.55);
   if (G.whiteFlash > 0) G.whiteFlash = Math.max(0, G.whiteFlash - dt * 3.4);
@@ -1939,7 +2506,15 @@ function draw() {
   const sh = G.shake;
   ctx.save();
   if (sh > 0.2) ctx.translate(rand(-sh, sh), rand(-sh, sh));
+  // 궁극기 미세 줌 펄스
+  const zp = G.zoomPulse > 0.001 ? 0.022 * G.zoomPulse : 0;
+  if (zp) {
+    const f = LAYOUT.field;
+    const cxz = f.x + f.w / 2, cyz = f.y + f.h / 2;
+    ctx.translate(cxz, cyz); ctx.scale(1 + zp, 1 + zp); ctx.translate(-cxz, -cyz);
+  }
   drawBattleScene();
+  drawLoot();
   ctx.restore();
   // 궁극기 연출: 화면이 살짝 어두워진 채로 이름·스킬명이 번쩍
   if (G.dim > 0.01) { ctx.fillStyle = 'rgba(8,5,18,' + Math.min(0.6, G.dim * 0.55) + ')'; ctx.fillRect(0, 0, W, H); }
@@ -1954,23 +2529,7 @@ function draw() {
   else if (G.screen === 'forge') { drawForge(); baseOverlay = true; }
   else if (G.screen === 'arena') { drawArena(); baseOverlay = true; }
   let overlayFrom = baseOverlay ? preOverlayHot : -1;
-  if (G.recruitChar && !G.measure) {
-    overlayFrom = baseOverlay ? IN.hot.length : preOverlayHot;
-    UI.overlayRect = null;
-    drawRecruitConfirm();
-    baseOverlay = true;
-  }
-  if (G.measure) {
-    overlayFrom = IN.hot.length;
-    UI.overlayRect = null;
-    drawMeasure();
-    baseOverlay = true;
-  }
-  if (!baseOverlay) {
-    // 보상 팝업은 벤치 버튼을 막지 않는다 (팝업 버튼이 나중에 등록되어 위에서 우선 처리)
-    if (G.tactical) { UI.overlayRect = null; drawTacticalPopup(); }
-    else if (G.clearPopup) { UI.overlayRect = null; drawClearPopup(); }
-  }
+  if (G.gacha) { overlayFrom = IN.hot.length; UI.overlayRect = null; drawGacha(); baseOverlay = true; }
   IN.overlayHotFrom = baseOverlay ? overlayFrom : -1;
   drawToast();
   drawBanner();

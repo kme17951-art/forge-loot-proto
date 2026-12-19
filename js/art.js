@@ -121,7 +121,8 @@ const ART = (() => {
   }
 
   /* ══════════ 베이킹(외곽선) · 캐시 · 실루엣 ══════════ */
-  function bake(L) {
+  function bake(L, anchor) {
+    anchor = anchor == null ? AX : anchor;
     const c = newCanvas(GW, GH), x = c.getContext('2d');
     x.imageSmoothingEnabled = false;
     x.drawImage(L.c, 0, 0);
@@ -139,7 +140,7 @@ const ART = (() => {
     // 접지 그림자 폭: 발밑 2행의 마스크 스팬
     let sx0 = GW, sx1 = -1;
     for (let yy = FEET - 1; yy <= FEET; yy++) for (let xx = 0; xx < GW; xx++) if (L.m[yy * GW + xx]) { if (xx < sx0) sx0 = xx; if (xx > sx1) sx1 = xx; }
-    if (sx1 < sx0) { sx0 = AX - 6; sx1 = AX + 6; }
+    if (sx1 < sx0) { sx0 = Math.floor(anchor) - 6; sx1 = Math.floor(anchor) + 7; }
     return { c, fm, sx0, sx1, tint: {} };
   }
   function tinted(entry, prop, col) {
@@ -193,6 +194,7 @@ const ART = (() => {
     return 'melee';
   }
   function pickFrame(a, def, opt, t) {
+    if (opt.front || opt.portrait) return 'front' + (Math.floor(t * 2.2) & 1);
     const wt = a.weapon || (def && def.weapon) || 'sword';
     const cls = weaponClass(wt);
     if (opt.cast) return (Math.floor(t * 7) & 1) ? 'cast1' : 'cast0';
@@ -1855,7 +1857,1186 @@ const ART = (() => {
     stoneGolemF: { weapon: 'none', name: '바위 골렘', art: { h: 40, build: 'golem', skin: '#8a8a7a', skinD: '#5a5a50', glow: '#ffd35a', hs: 'none', c1: '#7a7a70', c2: '#5a5a52', c3: '#c8a050', body: 'rock', shoulder: '#8f8f80', beltMoss: '#6a8a4a' } }
   };
 
+  /* ══════════ 정면(도감 · 초상화) HD-2D 도트 렌더 ══════════
+     전장의 3/4 측면 포즈와 별도로, 카메라(유저)를 정면으로 바라보는
+     스탠딩 포즈. 같은 44×42 그리드·같은 팔레트·같은 종족 실루엣을
+     좌우 대칭으로 재구성한다. */
+  function frontGeo(a, frame, B) {
+    const bob = frame === 'front1' ? -1 : 0;
+    const legTop = FEET - B.lH + 1;
+    const torsoBot = legTop, torsoTop = torsoBot - B.tH;
+    const shoulderY = torsoTop + 1 + bob;
+    const headTop = torsoTop - B.hH + bob, headBot = torsoTop - 1 + bob;
+    const tW = B.tW, tL = Math.floor(21.5 - tW / 2), tR = tL + tW - 1;
+    const hW = B.hW, hL = Math.floor(21.5 - hW / 2), hR = hL + hW - 1;
+    const g = {
+      B, bob, legTop, torsoBot, torsoTop, shoulderY, headTop, headBot,
+      tL, tR, hL, hR, tW, hW,
+      cx: (tL + tR + 1) / 2, hx: (hL + hR + 1) / 2,
+      headCy: (headTop + headBot + 1) / 2,
+      shY: shoulderY + 2,
+      eL: hL + 3, eR: hR - 4
+    };
+    g.ey = Math.floor(g.headCy) - 1;
+    return g;
+  }
+
+  function frontCape(L, a, g) {
+    if (!a.cape) return;
+    const cape = a.cape, len = a.capeLen == null ? 0.78 : a.capeLen;
+    const top = g.shoulderY - 1 + g.bob;
+    const bot = Math.min(FEET - 1, g.shoulderY + 6 + Math.round(len * 16));
+    const halfT = Math.ceil(g.B.tW / 2) - 1;
+    const halfB = halfT + 2 + Math.round(len * 2);
+    const c = Math.floor(g.cx);
+    for (let y = top; y <= bot; y++) {
+      const t = (y - top) / Math.max(1, bot - top);
+      const hw = Math.round(halfT + (halfB - halfT) * t);
+      const wave = (y >= bot - 1 && (y & 1)) ? 1 : 0;
+      const xl = c - hw, xr = c + hw - 1 + wave;
+      for (let x = xl; x <= xr; x++) {
+        let col = cape;
+        if (x === xl || x === xr) col = dk(cape, 0.42);
+        else if (x === xl + 1 || x === xr - 1) col = dk(cape, 0.22);
+        else if (y <= top + 1) col = lt(cape, 0.26);
+        else if (y >= bot - 1) col = dk(cape, 0.24);
+        else if (x === c - 1 || x === c) col = dk(cape, 0.12);
+        dot(L, x, y, col);
+      }
+    }
+  }
+
+  function frontWings(L, a, g) {
+    const wg = a.wings; if (!wg) return;
+    const type = wg.t || 'feather';
+    const c1 = wg.c1 || '#ffffff', c2 = wg.c2 || dk(c1, 0.35);
+    const c1d = dk(c1, 0.3), c1l = lt(c1, 0.45);
+    const ay = g.shoulderY + 2;
+    for (const s of [-1, 1]) {
+      const bx = g.cx + s * (g.B.tW / 2 + 0.5), by = ay;
+      const X = (px) => bx + s * px, Y = (py) => by + py;
+      const shape = type === 'feather'
+        ? [[0, 0], [2, -5], [5, -10], [9, -13], [12, -12], [10, -8], [12, -6], [9, -5], [10, -1], [6, -1], [5, 3], [1, 2]]
+        : type === 'bat'
+          ? [[0, 0], [3, -5], [8, -8], [7, -4], [11, -3], [8, -1], [10, 3], [6, 2], [5, 5], [2, 2]]
+          : [[0, 1], [2, -4], [7, -7], [6, -3], [9, -1], [6, 1], [6, 4], [2, 2]];
+      poly(L, shape.map(p => [X(p[0]), Y(p[1])]), c1);
+      line(L, X(1), Y(-1), X(9), Y(-11), c2, 1);
+      line(L, X(3), Y(-4), X(10), Y(-6), c2, 1);
+      line(L, X(3), Y(-1), X(7), Y(-1), c1d, 1);
+      dot(L, X(8), Y(-12), c1l); dot(L, X(6), Y(-9), c1l); dot(L, X(9), Y(-4), c1l);
+    }
+  }
+
+  function frontTail(L, a, g) {
+    if (!a.tail || a.tail === 'mer') return;
+    const col = a.tailCol || a.c1 || '#4a8a6a', col2 = a.tailCol2 || lt(col, 0.35);
+    if (a.tail === 'cat') {
+      const bx = Math.floor(g.cx + g.B.tW / 2) + 1, by = g.legTop + 1;
+      line(L, bx, by, bx + 2, by - 1, col, 2);
+      line(L, bx + 2, by - 1, bx + 5, by - 4, col, 2);
+      line(L, bx + 5, by - 4, bx + 5, by - 9, col, 2);
+      line(L, bx + 5, by - 9, bx + 3, by - 12, lt(col, 0.35), 1);
+      dot(L, bx + 2, by - 12, lt(col, 0.55));
+      dot(L, bx + 4, by - 5, col2);
+    } else if (a.tail === 'fox9') {
+      const n = Math.min(3, Math.ceil((a.tailN || 3) / 2));
+      for (const s of [-1, 1]) {
+        for (let i = 0; i < n; i++) {
+          const baseX = g.cx + s * (g.B.tW / 2 + 1.2 + i * 1.6);
+          const baseY = g.legTop - 2;
+          const tipX = g.cx + s * (g.B.tW / 2 + 4 + i * 3.2);
+          const tipY = g.shoulderY - 2 - i * 2.4;
+          const midX = (baseX + tipX) / 2 + s * 2.0, midY = (baseY + tipY) / 2 + 1.5;
+          ell(L, midX, midY, 2.7, 4.4, i % 2 ? col : col2);
+          ell(L, tipX, tipY, 2.3, 3.6, i % 2 ? col2 : col);
+          ell(L, tipX, tipY - 3, 1.5, 1.7, lt(col, 0.8));
+          dot(L, tipX, tipY - 5, '#ffffff');
+          dot(L, midX + s * 1, midY + 1, lt(col, 0.3));
+        }
+      }
+    } else { // dragon
+      const bx = Math.floor(g.cx + g.B.tW / 2), by = g.legTop + 2;
+      line(L, bx, by, bx + 4, by + 2, col, 3);
+      line(L, bx + 4, by + 2, bx + 8, by + 1, col, 2);
+      line(L, bx + 8, by + 1, bx + 10, by - 3, col, 2);
+      line(L, bx + 10, by - 3, bx + 9, by - 7, col2, 2);
+      dot(L, bx + 9, by - 8, col2);
+      dot(L, bx + 5, by, col2); dot(L, bx + 8, by - 2, col2);
+    }
+  }
+
+  function frontQuiver(L, a, g, P) {
+    if (!a.quiver) return;
+    const bx = g.tL + 1, by = g.shoulderY + 1;
+    line(L, bx, by, bx - 3, by - 5, '#7a5634', 2);
+    dot(L, bx - 4, by - 6, '#e8e0d0'); dot(L, bx - 2, by - 6, '#e8e0d0');
+    dot(L, bx - 3, by - 7, '#e8e0d0');
+  }
+
+  function frontHairBack(L, a, g, P) {
+    const hs = a.hs || 'short';
+    if (hs !== 'long' && hs !== 'flow' && hs !== 'pony' && hs !== 'twin') return;
+    const bot = g.shoulderY + (hs === 'flow' ? 5 : 3);
+    if (hs === 'pony') {
+      const sx = Math.floor(g.hx + g.B.hW / 2 - 1), sy = g.headCy - 2;
+      line(L, sx, sy, sx + 4, sy + 2, P.hair, 2);
+      line(L, sx + 4, sy + 2, sx + 5, sy + 7, P.hair, 2);
+      line(L, sx + 5, sy + 7, sx + 4, sy + 11, P.hair, 1);
+      dot(L, sx + 4, sy + 12, P.hair2);
+    }
+    if (hs === 'twin') {
+      for (const s of [-1, 1]) {
+        const bx = g.cx + s * (g.B.hW / 2 + 1.4), by = g.headCy + 1;
+        line(L, bx, by, bx + s * 1.6, by + 4, P.hair, 2);
+        line(L, bx + s * 1.6, by + 4, bx + s * 1.2, by + 9, P.hair, 2);
+        dot(L, bx + s * 1.2, by + 10, P.hair2);
+        dot(L, bx, by - 1, P.c3);
+      }
+    }
+    if (hs === 'long' || hs === 'flow' || hs === 'twin') {
+      const len = hs === 'flow' ? 2 : 0;
+      for (let y = g.headTop + 2; y <= bot + len; y++) {
+        const t = (y - g.headTop) / Math.max(1, bot + len - g.headTop);
+        const hw = Math.round((g.B.hW / 2 + 1.6) * (0.86 + t * 0.16));
+        const xl = Math.floor(g.cx - hw), xr = Math.floor(g.cx + hw) - 1;
+        for (let x = xl; x <= xr; x++) {
+          dot(L, x, y, (x === xl || x === xr) ? P.hairD : (x > g.cx ? dk(P.hair, 0.15) : P.hair));
+        }
+      }
+      if (hs === 'flow') {
+        dot(L, Math.floor(g.cx - g.B.hW / 2 - 1), g.shoulderY + 2, P.hair2);
+        dot(L, Math.floor(g.cx + g.B.hW / 2 + 1), g.shoulderY + 3, P.hair2);
+      }
+    }
+  }
+
+  function frontScarfTail(L, a, g) {
+    if (!a.scarf) return;
+    const sc = a.scarf;
+    const y0 = g.shoulderY - 1 + g.bob;
+    const bx = Math.floor(g.cx + g.B.tW / 2);
+    line(L, bx, y0, bx + 3, y0 + 2, sc, 2);
+    line(L, bx + 3, y0 + 2, bx + 5, y0 + 1, dk(sc, 0.25), 2);
+    dot(L, bx + 6, y0 + 1, lt(sc, 0.3));
+  }
+
+  function frontCollar(L, a, g) {
+    if (!a.collar) return;
+    const cc = a.collar;
+    for (const s of [-1, 1]) {
+      const bx = g.cx + s * (g.B.hW / 2 + 0.2), by = g.torsoTop + 1;
+      poly(L, [[bx, by], [bx + s * 4, by - 2], [bx + s * 5, g.headCy - 2], [bx + s * 1.5, g.headCy + 1], [bx - s * 2, by]], s > 0 ? dk(cc, 0.18) : cc);
+      line(L, bx + s * 1, by - 1, bx + s * 4.4, g.headCy - 1, lt(cc, 0.3), 1);
+    }
+  }
+
+  function frontLegs(L, a, g, P) {
+    const B = g.B, body = a.body || 'armor';
+    if (body === 'robe' || a.robe) { frontSkirt(L, a, g, P); return; }
+    const legCol = body === 'plate' ? P.armor : ((body === 'scale' || body === 'dragon') ? P.c1 : P.c2);
+    const bootCol = body === 'plate' ? dk(P.c1, 0.35) : '#3b2a22';
+    const w = B.lW, gap = 2;
+    const total = w * 2 + gap;
+    const x0 = Math.round(g.cx - total / 2);
+    const lx = x0, rx = x0 + w + gap;
+    const drawOne = (x1, isRight) => {
+      for (let y = g.legTop; y <= FEET; y++) {
+        for (let i = 0; i < w; i++) {
+          const x = x1 + i;
+          let c = legCol;
+          if (i === 0) c = lt(legCol, 0.16);
+          else if (i === w - 1) c = dk(legCol, 0.3);
+          if (y >= FEET - 2) c = (i === w - 1) ? dk(bootCol, 0.3) : (i === 0 ? lt(bootCol, 0.14) : bootCol);
+          if (y === FEET) c = (i === w - 1) ? dk(bootCol, 0.3) : (i === 0 ? lt(bootCol, 0.1) : bootCol);
+          dot(L, x, y, c);
+        }
+      }
+      rect(L, isRight ? x1 + w : x1 - 1, FEET, 1, 1, dk(bootCol, 0.3));
+      if (body === 'plate') {
+        const mx = x1 + Math.floor(w / 2);
+        dot(L, mx, g.legTop + 2, P.c3); dot(L, mx, g.legTop + 3, P.c3l);
+      }
+    };
+    drawOne(lx, false); drawOne(rx, true);
+  }
+
+  function frontSkirt(L, a, g, P) {
+    const hem = P.c1, hemD = P.c1d, trim = a.sash || P.c3;
+    const top = g.torsoBot - 1, bot = FEET - 1;
+    const halfT = g.B.tW / 2, halfB = g.B.tW / 2 + 2.5;
+    const n = bot - top;
+    for (let y = top; y <= bot; y++) {
+      const t = (y - top) / Math.max(1, n);
+      const hw = Math.round(halfT + (halfB - halfT) * t);
+      const xl = Math.floor(g.cx - hw), xr = Math.floor(g.cx + hw) - 1;
+      for (let x = xl; x <= xr; x++) {
+        let c = (a.skirt && y > top + n * 0.55) ? a.skirt : hem;
+        if (x === xl || x === xr) c = dk(c, 0.25);
+        else if (x === xl + 1) c = hemD;
+        else if (x === Math.round(g.cx) - 1 || x === Math.round(g.cx)) c = dk(c, 0.15);
+        else if (x === xl + Math.round((xr - xl) * 0.28) || x === xl + Math.round((xr - xl) * 0.72)) c = dk(c, 0.1);
+        if (y === bot) c = trim;
+        else if (y === top) c = a.sash || P.c2;
+        dot(L, x, y, c);
+      }
+    }
+    const cxI = Math.round(g.cx);
+    rect(L, cxI - 4, FEET, 2, 1, '#3b2a22');
+    rect(L, cxI + 2, FEET, 2, 1, '#2c1e18');
+    ell(L, g.cx, FEET - 1, 3.2, 1, P.c2d);
+  }
+
+  function frontMerTail(L, a, g, P) {
+    const col = a.tailCol || '#4fb7ff', col2 = a.tailCol2 || dk(col, 0.3), colL = lt(col, 0.4);
+    const top = g.torsoBot - 1;
+    const n = FEET - top;
+    for (let y = top; y <= FEET; y++) {
+      const t = (y - top) / n;
+      let hw;
+      if (t < 0.42) hw = 4.5 - t * 4.2;
+      else if (t < 0.80) hw = 2.6 - (t - 0.42) * 4.4;
+      else hw = 1.1 + (t - 0.80) * 22;
+      hw = Math.max(0.9, hw);
+      const xl = Math.floor(g.cx - hw), xr = Math.floor(g.cx + hw) - 1;
+      for (let x = xl; x <= xr; x++) {
+        const isFin = t >= 0.80;
+        if (isFin && y >= FEET - 1 && Math.abs(x + 0.5 - g.cx) < 1) continue;   // 지느러미 가운데 홈
+        let c = col;
+        if (isFin) c = ((x + y) & 1) ? col2 : col;
+        else if (x === xl) c = colL;
+        else if (x === xr) c = col2;
+        else if (((x + y) % 3) === 0) c = col2;
+        else if (((x - y) % 5) === 0) c = colL;
+        if (isFin && (x === xl || x === xr)) c = colL;
+        dot(L, x, y, c);
+      }
+    }
+    for (const s of [-1, 1]) {
+      const bx = g.cx + s * 4.4;
+      poly(L, [[bx, top + 1], [bx + s * 3.2, top], [bx + s * 2.6, top + 3.2], [bx, top + 2]], col2);
+      dot(L, bx + s * 2.6, top, colL);
+    }
+  }
+
+  function frontTorso(L, a, g, P, sp) {
+    const body = a.body || 'armor';
+    const tT = g.torsoTop, tB = g.torsoBot - 1;
+    const c1 = P.c1, c2 = P.c2, c3 = P.c3;
+    const w = g.tR - g.tL + 1, rows = tB - tT + 1;
+    const cxI = Math.floor(g.cx - 0.5);
+    for (let y = tT; y <= tB; y++) for (let x = g.tL; x <= g.tR; x++) {
+      let c = c1;
+      if (x === g.tL) c = lt(c1, 0.16);
+      else if (x === g.tR) c = P.c1d;
+      else if (y === tB) c = P.c1d;
+      dot(L, x, y, c);
+    }
+    if (body === 'plate' || body === 'armor') {
+      const pw = w - 4, px = g.tL + 2, py = tT + 1, ph = Math.max(4, Math.round(rows * 0.55));
+      rect(L, px, py, pw, ph, P.armor);
+      rect(L, px, py, pw, 1, lt(P.armor, 0.45));
+      rect(L, px + pw - 1, py + 1, 1, ph - 1, dk(P.armor, 0.3));
+      rect(L, cxI, py + 1, 2, ph - 1, dk(P.armor, 0.12));
+      dot(L, px + 1, py + 1, lt(P.armor, 0.28));
+      rect(L, g.tL + 1, tB - 1, w - 2, 2, '#2a2233');
+      rect(L, cxI - 1, tB - 1, 4, 2, c3);
+      dot(L, cxI, tB - 1, P.c3l);
+      rect(L, g.tL + 1, tB + 1, 2, 2, P.c1d); rect(L, g.tR - 2, tB + 1, 2, 2, P.c1d);
+    } else if (body === 'cloth') {
+      rect(L, cxI, tT + 1, 2, rows - 2, c3);
+      rect(L, cxI - 1, tT + 1, 1, rows - 2, P.c1l);
+      rect(L, g.tL + 1, tB - 1, w - 2, 2, c2);
+      rect(L, cxI - 1, tB - 1, 4, 2, c3);
+    } else if (body === 'leather') {
+      line(L, g.tL + 2, tT + 1, g.tR - 2, tB - 3, c2, 2);
+      line(L, g.tL + 2, tT + 2, g.tR - 3, tB - 2, P.c1l, 1);
+      rect(L, g.tL + 1, tB - 1, w - 2, 2, '#2a2233');
+      rect(L, cxI - 1, tB - 1, 4, 2, c3);
+      dot(L, cxI, tB - 1, P.c3l);
+      dot(L, g.tR - 4, tT + 3, c3); dot(L, g.tL + 3, tT + 3, c3);
+    } else if (body === 'scale') {
+      for (let y = tT + 1; y <= tB - 1; y++) for (let x = g.tL + 1; x <= g.tR - 1; x++) {
+        if (((x + y) % 3) === 0) dot(L, x, y, P.c1l);
+        else if (((x + y) % 3) === 1 && (y - tT) % 2 === 0) dot(L, x, y, dk(c1, 0.18));
+      }
+      rect(L, g.tL + 3, tT + 1, w - 6, Math.max(4, Math.round(rows * 0.45)), P.armor);
+      rect(L, g.tL + 3, tT + 1, w - 6, 1, lt(P.armor, 0.4));
+      if (a.belly) {
+        const bw = Math.max(3, w - 8);
+        rect(L, cxI - Math.floor(bw / 2), tT + Math.round(rows * 0.5), bw, rows - Math.round(rows * 0.5) - 2, a.belly);
+        dot(L, cxI, tT + Math.round(rows * 0.5) + 2, dk(a.belly, 0.2));
+      }
+      rect(L, g.tL + 1, tB - 1, w - 2, 2, c2);
+      rect(L, cxI - 1, tB - 1, 4, 2, c3);
+    } else if (body === 'dragon') {
+      rect(L, g.tL + 1, tB - 1, w - 2, 2, c2);
+      rect(L, cxI - 1, tB - 1, 4, 2, c3);
+    } else if (body === 'bone') {
+      rect(L, g.tL + 1, tT, w - 2, rows, c2);
+      for (let y = tT + 1; y <= tB - 2; y += 2) {
+        rect(L, g.tL + 2, y, w - 4, 1, a.armor || P.skin);
+        dot(L, g.tL + 2, y, P.skinD); dot(L, g.tR - 2, y, P.skinD);
+      }
+      rect(L, cxI, tT, 2, rows, P.skin);
+      rect(L, g.tL + 1, tB - 1, w - 2, 2, c3);
+    } else {
+      rect(L, g.tL + 1, tB - 1, w - 2, 2, c2);
+      rect(L, cxI - 1, tB - 1, 4, 2, c3);
+    }
+    if (a.scarf) {
+      rect(L, g.tL + 2, tT - 1, w - 4, 2, a.scarf);
+      dot(L, g.tL + 2, tT - 1, lt(a.scarf, 0.3)); dot(L, g.tR - 3, tT - 1, lt(a.scarf, 0.3));
+      rect(L, g.tL + 3, tT, w - 6, 1, dk(a.scarf, 0.22));
+    }
+    if (a.emblem) { rect(L, cxI, tT + 3, 2, 2, a.emblem); dot(L, cxI, tT + 3, lt(a.emblem, 0.5)); }
+    else if (!a.scarf) { rect(L, cxI, tT + 2, 2, 2, c3); dot(L, cxI, tT + 2, P.c3l); }
+    if (a.quiver) line(L, g.tR - 2, tT + 1, g.tL + 2, tB - 2, '#5a3a22', 1);
+    // 양쪽 견갑
+    if (sp !== 'golem' && sp !== 'robot' && sp !== 'pumpkin' && sp !== 'dragonlet' && sp !== 'mer' && !a.veil) {
+      const big = g.B.tW >= 12;
+      const shc = P.shoulder;
+      for (const s of [-1, 1]) {
+        const ex = (s < 0 ? g.tL : g.tR) + s * 0.5;
+        ell(L, ex, tT + 1, big ? 3.2 : 2.4, big ? 2.6 : 2.1, shc);
+        dot(L, ex - 1, tT - 1, lt(shc, 0.4)); dot(L, ex, tT - 1, lt(shc, 0.25));
+        dot(L, ex, tT + 2, dk(shc, 0.35));
+        if (g.B.tW >= 14) { dot(L, ex + s, tT - 3, P.c3); dot(L, ex + s, tT - 2, P.c3l); }
+      }
+    }
+  }
+
+  function frontWeapon(L, a, g, P, sp, def) {
+    const wt = a.weapon || (def && def.weapon) || 'sword';
+    const cls = weaponClass(wt);
+    const B = g.B, armW = B.tW >= 13 ? 4 : (B.tW <= 9 ? 2 : 3);
+    const sleeve = a.body === 'bone' ? P.skin : P.c1;
+    const sleeveD = dk(sleeve, 0.32);
+    const handCol = a.gloves || P.skin;
+    const lSX = g.tL + 1, lSY = g.shY - 1;
+    const rSX = g.tR - 1, rSY = g.shY - 1;
+    const restLX = g.tL - 1, restRX = g.tR + 1;
+    const restY = g.torsoBot - 2;
+    if (a.dual) {
+      const hx = restLX - 1, hy = restY - 2;
+      drawArmTo(L, lSX, lSY, hx, hy, sleeve, sleeveD, handCol, armW);
+      drawWeaponAt(L, 'dagger', 'dagger', hx, hy, -2.08, a, P);
+      const hx2 = restRX + 1, hy2 = restY - 2;
+      drawArmTo(L, rSX, rSY, hx2, hy2, sleeve, sleeveD, handCol, armW);
+      drawWeaponAt(L, 'dagger', 'dagger', hx2, hy2, -1.06, a, P);
+      return;
+    }
+    if (wt === 'none') {
+      drawArmTo(L, lSX, lSY, restLX, restY, sleeve, sleeveD, handCol, armW);
+    } else if (cls === 'melee' && wt !== 'spear') {
+      const hx = (wt === 'sword' || wt === 'dagger') ? restLX : restLX - 1;
+      const hy = restY - 2;
+      drawArmTo(L, lSX, lSY, hx, hy, sleeve, sleeveD, handCol, armW);
+      const ang = wt === 'great' ? -1.78 : wt === 'hammer' ? -1.66 : wt === 'dagger' ? -2.0 : -1.72;
+      drawWeaponAt(L, wt, wt, hx, hy, ang, a, P);
+    } else if (wt === 'spear') {
+      const hx = restLX - 1, hy = restY - 1;
+      drawArmTo(L, lSX, lSY, hx, hy, sleeve, sleeveD, handCol, armW);
+      drawWeaponAt(L, 'spear', 'spear', hx, hy, -Math.PI / 2, a, P);
+      line(L, hx, hy + 4, hx, FEET - 2, '#6a4a2a', 1);
+      line(L, hx + 1, hy + 4, hx + 1, FEET - 2, dk('#6a4a2a', 0.35), 1);
+    } else if (cls === 'bow') {
+      const hx = restLX - 2, hy = restY - 1;
+      drawArmTo(L, lSX, lSY, hx + 1, hy, sleeve, sleeveD, handCol, armW);
+      const bw = P.wcol2, bwL = lt(P.wcol2, 0.45), bwD = dk(P.wcol2, 0.3), stg = '#e8e0d0';
+      const topY = hy - 8, botY = hy + 8;
+      for (let i = 0; i <= 16; i++) {
+        const t = i / 16, yy = topY + (botY - topY) * t;
+        const bulge = Math.round(4.2 * (1 - Math.sin(t * Math.PI)));
+        dot(L, hx + bulge, yy, (t < 0.12 || t > 0.88) ? bwL : bw);
+        dot(L, hx + bulge + 1, yy, bwD);
+      }
+      line(L, hx + 4, topY, hx + 4, botY, stg, 1);
+      dot(L, hx, Math.round(hy), P.c3); dot(L, hx + 1, Math.round(hy), bwL);
+    } else if (cls === 'gun') {
+      const hx = restLX, hy = restY - 3;
+      drawArmTo(L, lSX, lSY, hx, hy + 1, sleeve, sleeveD, handCol, armW);
+      const ang = -2.25;
+      const dx = Math.cos(ang), dy = Math.sin(ang), px = -dy, py = dx;
+      const X = (t, o) => hx + dx * t + px * (o || 0), Y = (t, o) => hy + dy * t + py * (o || 0);
+      const mtl = '#6a6a7a', mtlL = '#a8a8b8', wd = '#5a3a22', gd = P.wcol2;
+      rect(L, Math.round(X(-2, 0)) - 1, Math.round(Y(-2, 0)) + 1, 2, 4, wd);
+      line(L, X(0, 0), Y(0, 0), X(5, 0), Y(5, 0), mtl, 3);
+      line(L, X(0, -1), Y(0, -1), X(4, -1), Y(4, -1), mtlL, 1);
+      ell(L, X(2.5, 0), Y(2.5, 0), 1.6, 1.6, gd);
+      dot(L, Math.round(X(2.5, 0)), Math.round(Y(2.5, 0)), '#fff6c0');
+      line(L, X(5, 0), Y(5, 0), X(11, 0), Y(11, 0), '#c8c8d4', 2);
+      line(L, X(5, -1), Y(5, -1), X(11, -1), Y(11, -1), '#f0f0f8', 1);
+      dot(L, Math.round(X(12, 0)), Math.round(Y(12, 0)), P.wcol);
+      dot(L, Math.round(X(1, 1)), Math.round(Y(1, 1)), mtl);
+    } else if (wt === 'staff') {
+      const hx = restLX - 1, hy = restY - 3;
+      const orbCol = P.wcol, orbL = lt(P.wcol, 0.6), orbD = dk(P.wcol, 0.35), orbG = P.wcol2;
+      drawArmTo(L, lSX, lSY, hx, hy, sleeve, sleeveD, handCol, armW);
+      const topY = g.headTop + 2, botY = FEET - 1;
+      line(L, hx, botY, hx, topY, '#4a2f1e', 2);
+      line(L, hx - 1, botY, hx - 1, topY, '#7a5232', 1);
+      const tx = hx, ty = topY - 3;
+      rect(L, tx - 1, ty - 1, 3, 3, orbD);
+      rect(L, tx - 1, ty - 1, 2, 2, orbG);
+      dot(L, tx, ty, orbCol); dot(L, tx - 1, ty - 1, orbL);
+      dot(L, tx - 3, ty, orbCol); dot(L, tx + 1, ty, orbCol); dot(L, tx, ty - 2, orbL); dot(L, tx, ty + 2, orbCol);
+      dot(L, tx, ty, '#ffffff');
+      dot(L, tx - 2, ty - 2, orbL); dot(L, tx + 1, ty - 2, orbL); dot(L, tx + 2, ty, orbCol);
+    } else if (wt === 'orb') {
+      const hx = restLX - 1, hy = restY - 4;
+      const orbCol = P.wcol, orbL = lt(P.wcol, 0.6), orbD = dk(P.wcol, 0.4), orbG = P.wcol2;
+      drawArmTo(L, lSX, lSY, hx, hy, sleeve, sleeveD, handCol, armW);
+      dot(L, hx + 1, hy - 1, handCol); dot(L, hx - 1, hy - 1, handCol);
+      const ox = hx - 1, oy = hy - 5;
+      ell(L, ox, oy, 2.6, 2.6, orbD);
+      ell(L, ox, oy, 2.0, 2.0, orbCol);
+      dot(L, Math.round(ox) - 1, Math.round(oy) - 1, '#ffffff');
+      dot(L, Math.round(ox) + 1, Math.round(oy) + 1, orbD);
+      dot(L, Math.round(ox) + 1, Math.round(oy) - 1, orbL);
+      dot(L, ox + 3, oy, orbG); dot(L, ox - 3, oy, orbCol); dot(L, ox, oy - 3, orbL); dot(L, ox, oy + 3, orbCol);
+    }
+    // ── 오른팔(보조 장비, 화면 오른쪽 = 캐릭터 왼손) ──
+    if (a.offhand === 'shieldBig' || a.offhand === 'shield') {
+      const big = a.offhand === 'shieldBig';
+      const sc = a.shieldCol || '#5f8fc0', sl = lt(sc, 0.55), sd = dk(sc, 0.3);
+      const cx2 = Math.round(g.tR - 1), cy2 = restY - 1;
+      const hw = big ? 4 : 3, hh = big ? 6 : 5;
+      drawArmTo(L, rSX, rSY, cx2 + 1, cy2, sleeve, sleeveD, handCol, armW);
+      for (let y = -hh; y <= hh; y++) {
+        const w2 = y > hh * 0.25 ? Math.max(1, Math.round(hw * (1 - (y - hh * 0.25) / (hh * 0.78)))) : hw;
+        for (let x = cx2 - w2; x <= cx2 + w2; x++) {
+          let c = sc;
+          if (y === -hh) c = sl;
+          else if (y >= hh - 1) c = sd;
+          else if (x === cx2 - w2) c = sl;
+          else if (x === cx2 + w2) c = sd;
+          dot(L, x, y + cy2, c);
+        }
+      }
+      rect(L, cx2 - 2, cy2 - 2, 5, 5, P.c3);
+      dot(L, cx2, cy2, lt(P.c3, 0.55)); dot(L, cx2 - 2, cy2 - 2, lt(P.c3, 0.4)); dot(L, cx2, cy2 - 1, '#fff8e0');
+    } else if (a.offhand === 'fan') {
+      const fc = a.fanCol || '#ff9ac0';
+      const fx0 = restRX - 1, fy0 = restY - 4;
+      drawArmTo(L, rSX, rSY, fx0, fy0, sleeve, sleeveD, handCol, armW);
+      const a0 = -2.5, a1 = -0.62, rad = 6.4;
+      const pts = [[fx0, fy0]];
+      for (let i = 0; i <= 6; i++) { const aa = a0 + (a1 - a0) * (i / 6); pts.push([fx0 + Math.cos(aa) * rad, fy0 + Math.sin(aa) * rad]); }
+      poly(L, pts, lt(fc, 0.16));
+      for (let i = 0; i <= 6; i++) {
+        const aa = a0 + (a1 - a0) * (i / 6);
+        line(L, fx0, fy0, fx0 + Math.cos(aa) * rad, fy0 + Math.sin(aa) * rad, i % 2 ? fc : lt(fc, 0.3), 1);
+      }
+      ell(L, fx0, fy0, 1.6, 1.6, dk(fc, 0.3));
+      dot(L, Math.round(fx0 + Math.cos(a0) * rad), Math.round(fy0 + Math.sin(a0) * rad), '#fff0f6');
+      dot(L, Math.round(fx0 + Math.cos(a1) * rad), Math.round(fy0 + Math.sin(a1) * rad), '#fff0f6');
+    } else if (a.offhand === 'lute') {
+      const wd = '#8a5a34', wl = '#c08a58';
+      const lx = restRX - 1, ly = restY - 1;
+      drawArmTo(L, rSX, rSY, lx, ly + 1, sleeve, sleeveD, handCol, armW);
+      ell(L, lx, ly, 3.8, 4.4, wd);
+      ell(L, lx - 0.6, ly - 0.6, 2.2, 2.6, wl);
+      rect(L, Math.round(lx) - 1, Math.round(ly) - 1, 2, 2, '#3a2418');
+      line(L, lx + 1, ly - 3, lx + 4, ly - 9, wd, 2);
+      dot(L, lx + 5, ly - 10, P.wcol2);
+      line(L, lx - 1, ly - 4, lx - 1, ly + 3, '#f0e0b0', 1);
+    } else {
+      drawArmTo(L, rSX, rSY, restRX, restY, sleeve, sleeveD, handCol, armW);
+    }
+  }
+
+  function frontFace(L, a, g, P, ey) {
+    const skin = P.skin, skinD = P.skinD, eye = a.eye || '#3a5aa0';
+    const eL = g.eL, eR = g.eR, hL = g.hL, hR = g.hR, hx = g.hx;
+    if (a.blush) {
+      const bc = mixc(skin, '#ff7a9a', 0.55);
+      dot(L, hL + 2, ey + 3, bc); dot(L, hL + 3, ey + 3, bc);
+      dot(L, hR - 2, ey + 3, bc); dot(L, hR - 3, ey + 3, bc);
+    }
+    if (a.glow) {
+      const gl = P.glow || a.glow;
+      for (const x0 of [eL, eR]) {
+        dot(L, x0, ey, '#ffffff'); dot(L, x0 + 1, ey, gl);
+        dot(L, x0, ey + 1, gl); dot(L, x0 + 1, ey + 1, dk(gl, 0.3));
+      }
+    } else {
+      for (const x0 of [eL, eR]) {
+        dot(L, x0, ey, '#ffffff'); dot(L, x0 + 1, ey, lt(eye, 0.5));
+        dot(L, x0, ey + 1, eye); dot(L, x0 + 1, ey + 1, dk(eye, 0.55));
+      }
+    }
+    const brow = a.brow || 'sharp';
+    const bald = a.hs === 'none' || a.hs === 'bald';
+    const bcol = bald ? dk(skin, 0.45) : dk(P.hair, 0.15);
+    if (brow === 'angry') {
+      dot(L, eL - 1, ey - 2, bcol); dot(L, eL, ey - 1, bcol); dot(L, eL + 1, ey - 1, bcol);
+      dot(L, eR, ey - 1, bcol); dot(L, eR + 1, ey - 1, bcol); dot(L, eR + 2, ey - 2, bcol);
+    } else if (brow === 'sharp') {
+      dot(L, eL - 1, ey - 1, bcol); dot(L, eL, ey - 1, bcol); dot(L, eL + 1, ey - 1, bcol);
+      dot(L, eR, ey - 1, bcol); dot(L, eR + 1, ey - 1, bcol); dot(L, eR + 2, ey - 1, bcol);
+      dot(L, eL - 1, ey - 2, bcol); dot(L, eR + 2, ey - 2, bcol);
+    } else {
+      dot(L, eL, ey - 1, bcol); dot(L, eL + 1, ey - 1, bcol);
+      dot(L, eR, ey - 1, bcol); dot(L, eR + 1, ey - 1, bcol);
+    }
+    const nc = Math.floor(hx - 0.5);
+    dot(L, nc, ey + 2, skinD); dot(L, nc + 1, ey + 3, skinD);
+    const my = ey + 4;
+    const mcol = mixc(skinD, '#8a3a4a', 0.45);
+    if (!a.mask && !a.beard) {
+      if (a.mouthSmile) {
+        dot(L, nc - 1, my, mcol); dot(L, nc + 2, my, mcol);
+        dot(L, nc, my + 1, mcol); dot(L, nc + 1, my + 1, mcol);
+      } else { dot(L, nc, my, mcol); dot(L, nc + 1, my, mcol); }
+    }
+    if (a.beard) {
+      const bc = a.beard;
+      for (let y = ey + 3; y <= g.headBot + 1; y++) for (let x = hL + 1; x <= hR - 1; x++) {
+        const ddx = (x + 0.5 - hx) / (g.B.hW / 2), ddy = (y + 0.5 - g.headCy) / (g.B.hH / 2);
+        if (ddx * ddx + ddy * ddy <= 1.06) dot(L, x, y, y === ey + 3 ? dk(bc, 0.15) : bc);
+      }
+      rect(L, hL + 3, ey + 3, hR - hL - 5, 1, dk(bc, 0.25));
+      dot(L, nc, ey + 4, mcol); dot(L, nc + 1, ey + 4, mcol);
+      rect(L, Math.floor(hx) - 2, g.headBot + 1, 4, 1, bc);
+      rect(L, Math.floor(hx) - 1, g.headBot + 2, 2, 1, bc);
+    }
+    if (a.mask) {
+      const mc = a.mask;
+      for (let y = ey + 2; y <= g.headBot; y++) for (let x = hL; x <= hR; x++) {
+        const ddx = (x + 0.5 - hx) / (g.B.hW / 2 + 0.4), ddy = (y + 0.5 - g.headCy) / (g.B.hH / 2 + 0.4);
+        if (ddx * ddx + ddy * ddy <= 1) dot(L, x, y, y === ey + 2 ? lt(mc, 0.22) : mc);
+      }
+      line(L, hL + 2, ey + 2, hR - 2, ey + 2, lt(mc, 0.3), 1);
+    }
+  }
+
+  function frontHair(L, a, g, P, ey) {
+    const hs = a.hs || 'short';
+    if (hs === 'none' || hs === 'bald') return;
+    const B = g.B, hx = g.hx, hL = g.hL, hR = g.hR, headCy = g.headCy, top = g.headTop;
+    const inHead = (x, y, gr) => {
+      const ddx = (x + 0.5 - hx) / (B.hW / 2 + gr), ddy = (y + 0.5 - (headCy - 0.4)) / (B.hH / 2 + gr + 0.2);
+      return ddx * ddx + ddy * ddy <= 1;
+    };
+    if (hs === 'flame') {
+      for (let x = hL - 1; x <= hR + 1; x++)
+        for (let y = top - 4; y <= ey - 2; y++)
+          if (inHead(x, y, 0.9)) dot(L, x, y, (((x >> 1) + (y >> 1)) & 1) ? P.hair : P.hair2);
+      const hxI = Math.floor(hx);
+      const spikes = [[hL, 4], [hL + 3, 6], [hxI - 2, 7], [hxI + 1, 7], [hR - 3, 6], [hR, 4]];
+      for (const [sxp, sh] of spikes) for (let i = 1; i <= sh; i++) {
+        const yy = top - i + 1; if (yy < 0) break;
+        const ox = Math.round(Math.sin(i * 0.8) * 0.8);
+        dot(L, sxp + ox, yy, i % 2 ? P.hair : P.hair2);
+        dot(L, sxp + ox + (sxp < hxI ? 1 : -1), yy, P.hair);
+      }
+      return;
+    }
+    for (let y = top - 1; y <= ey - 2; y++) for (let x = hL - 1; x <= hR + 1; x++) {
+      if (!inHead(x, y, 0.7)) continue;
+      let c = P.hair;
+      if (y <= top + 1) c = P.hair2;
+      else if (y >= ey - 3) c = dk(P.hair, 0.08);
+      if (x <= hL) c = P.hairD;
+      dot(L, x, y, c);
+    }
+    for (let x = hL; x <= hR; x++) {
+      if (!inHead(x, ey - 2, 0.4)) continue;
+      if (x === hL + 2 || x === hR - 2 || x === Math.floor(hx) - 2 || x === Math.floor(hx) + 1) {
+        if (inHead(x, ey - 1, 0)) dot(L, x, ey - 2, P.hair);
+      }
+    }
+    const longHair = hs === 'long' || hs === 'flow';
+    const sideBot = longHair ? Math.min(g.shoulderY + 1, ey + 7) : ey + 2;
+    for (const s of [-1, 1]) {
+      const xa = s < 0 ? hL : hR, xb = s < 0 ? hL + 1 : hR - 1;
+      for (let y = ey - 2; y <= sideBot; y++) {
+        dot(L, xa, y, s < 0 ? P.hair : dk(P.hair, 0.15));
+        if (y <= ey + 1) dot(L, xb, y, s < 0 ? dk(P.hair, 0.05) : P.hairD);
+        if (longHair && y > ey + 1) dot(L, xa + s, y, P.hairD);
+      }
+    }
+    dot(L, hL + 2, top, lt(P.hair2, 0.3)); dot(L, hL + 3, top + 1, P.hair2); dot(L, hL + 4, top + 1, P.hair2);
+    if (hs === 'spiky') {
+      const hxI = Math.floor(hx);
+      const sp = [[hL, 2], [hL + 3, 4], [hxI - 2, 5], [hxI + 1, 5], [hR - 3, 4], [hR, 2]];
+      for (const [sxp, sh] of sp) for (let i = 1; i <= sh; i++) {
+        const yy = top - i + 1; if (yy < 0) break;
+        const dirn = sxp < hxI ? -1 : 1;
+        const ox = Math.round(dirn * i * 0.35);
+        dot(L, sxp + ox, yy, i >= sh ? P.hair2 : P.hair);
+        dot(L, sxp + ox + 1, yy, i >= sh ? P.hair2 : dk(P.hair, 0.12));
+      }
+    }
+    if (longHair) {
+      for (const s of [-1, 1]) {
+        const xa = s < 0 ? hL - 1 : hR + 1;
+        for (let y = g.torsoTop + 1; y <= g.torsoTop + Math.min(g.B.tH - 3, 7); y++) {
+          dot(L, xa, y, y % 3 === 0 ? P.hair2 : P.hair);
+          dot(L, xa + s, y, dk(P.hair, 0.18));
+        }
+      }
+    }
+  }
+
+  function frontHeadgear(L, a, g, P, ey) {
+    const B = g.B, hx = g.hx, hL = g.hL, hR = g.hR, headCy = g.headCy, top = g.headTop;
+    const cxm = Math.floor(hx);
+    if (a.helm) {
+      const hcol = a.helm, hl = lt(hcol, 0.45), hd = dk(hcol, 0.35);
+      for (let y = top - 1; y <= ey - 1; y++) for (let x = hL - 1; x <= hR + 1; x++) {
+        const ddx = (x + 0.5 - hx) / (B.hW / 2 + 0.9), ddy = (y + 0.5 - (headCy - 0.4)) / (B.hH / 2 + 0.9);
+        if (ddx * ddx + ddy * ddy <= 1) dot(L, x, y, y === ey - 1 ? hd : hcol);
+      }
+      dot(L, hL + 2, top, hl); dot(L, hL + 3, top, hl); dot(L, hL + 2, top + 1, hl); dot(L, hL + 4, top + 1, hl);
+      rect(L, hL + 1, ey - 1, g.hW - 2, 1, hd);
+      for (let y = ey; y <= ey + 3; y++) {
+        dot(L, hL, y, hd); dot(L, hL + 1, y, hcol);
+        dot(L, hR, y, hd); dot(L, hR - 1, y, dk(hcol, 0.18));
+      }
+      const gcx = Math.floor(hx - 0.5), gw = g.hW % 2 === 0 ? 2 : 1;
+      rect(L, gcx, ey - 1, gw, 5, hd);
+      rect(L, gcx, ey - 1, 1, 4, hcol);
+      if (a.plume) {
+        const pc = a.plume, pl = lt(pc, 0.4), pd = dk(pc, 0.25);
+        line(L, hx, top - 1, hx, top - 3, pc, 2);
+        line(L, hx, top - 3, hx + 3, top - 4, pc, 2);
+        line(L, hx + 3, top - 4, hx + 5, top - 3, pd, 1);
+        dot(L, hx - 1, top - 3, pl); dot(L, hx + 2, top - 4, pl); dot(L, hx + 4, top - 4, pl); dot(L, hx, top - 2, pl);
+      }
+    }
+    if (a.horns) {
+      const hc = a.horns, big = !!a.hornBig, len = big ? 5 : 4;
+      for (const s of [-1, 1]) {
+        const bx = hx + s * (B.hW / 2 - 1.2), by = top + 1;
+        line(L, bx, by, bx + s * (big ? 3 : 2), Math.max(1, top - len + 2), hc, 2);
+        line(L, bx + s * (big ? 3 : 2), Math.max(1, top - len + 2), bx + s * (big ? 4 : 3), Math.max(0, top - len), hc, 2);
+        dot(L, bx + s * (big ? 4 : 3), Math.max(0, top - len - 1), lt(hc, 0.45));
+        dot(L, bx + s * (big ? 2 : 1), Math.max(1, top - len + 2), lt(hc, 0.25));
+      }
+    }
+    if (a.crown) {
+      const cc = a.crown, cl2 = lt(cc, 0.45), cd = dk(cc, 0.3);
+      rect(L, hL + 1, top - 1, B.hW - 2, 2, cc);
+      rect(L, hL + 1, top, B.hW - 2, 1, cd);
+      for (const ox of [-4, -2, 0, 2, 4]) {
+        const px2 = cxm + ox, hh = ox === 0 ? 4 : 3;
+        rect(L, px2, Math.max(0, top - 1 - hh), 1, hh, cc);
+        dot(L, px2, Math.max(0, top - 1 - hh), cl2);
+      }
+      dot(L, cxm, top, '#e8434a'); dot(L, cxm - 1, top, '#ff8a8a');
+      dot(L, cxm + 2, top, cl2); dot(L, cxm - 2, top, cl2);
+    }
+    if (a.tiara) {
+      const tc = a.tiara;
+      dot(L, cxm - 3, top + 1, tc); dot(L, cxm - 2, top + 1, tc);
+      dot(L, cxm - 1, top, tc); dot(L, cxm, top, tc); dot(L, cxm + 1, top, tc);
+      dot(L, cxm + 2, top + 1, tc); dot(L, cxm + 3, top + 1, tc);
+      dot(L, cxm, top, '#ffffff');
+    }
+    if (a.iceCrown) {
+      const ic = a.iceCrown;
+      rect(L, cxm - 4, Math.max(0, top - 1), 9, 2, ic);
+      for (const [ox, hh] of [[-4, 2], [-1, 4], [2, 3], [4, 2]]) {
+        rect(L, cxm + ox, Math.max(0, top - 1 - hh), 1, hh, ic);
+        dot(L, cxm + ox, Math.max(0, top - 1 - hh), '#ffffff');
+      }
+      dot(L, cxm, top - 1, '#ffffff'); dot(L, cxm - 2, Math.max(0, top), lt(ic, 0.5));
+    }
+    if (a.halo) {
+      const hy2 = Math.max(1, top - (a.plume ? 5 : 4));
+      ellRing(L, hx, hy2, 5.5, 1.8, 0.5, a.halo);
+      dot(L, cxm - 3, hy2, lt(a.halo, 0.6)); dot(L, cxm + 2, hy2, lt(a.halo, 0.6));
+    }
+    if (a.veil) {
+      const vc = a.veil, vd = dk(vc, 0.2), vl = lt(vc, 0.5);
+      for (let y = top - 1; y <= top + 1; y++) for (let x = hL - 1; x <= hR + 1; x++) {
+        const ddx = (x + 0.5 - hx) / (B.hW / 2 + 1.6), ddy = (y + 0.5 - (headCy - 0.4)) / (B.hH / 2 + 1.8);
+        if (ddx * ddx + ddy * ddy <= 1) dot(L, x, y, y === top - 1 ? vl : vc);
+      }
+      for (const s of [-1, 1]) {
+        const xa = s < 0 ? hL - 2 : hR + 1;
+        for (let y = top + 1; y <= g.shoulderY + 2; y++) {
+          dot(L, xa, y, s < 0 ? vc : vd); dot(L, xa + s, y, s < 0 ? vl : vc);
+          if (y > top + 4) dot(L, xa + s * 2, y, vd);
+        }
+      }
+      dot(L, hL - 1, g.shoulderY + 2, P.c3); dot(L, hR + 1, g.shoulderY + 2, P.c3);
+    }
+    if (a.goggles) {
+      rect(L, hL, top + 2, B.hW - 1, 1, '#3a3a4a');
+      for (const s of [-1, 1]) {
+        const gx0 = cxm + (s < 0 ? -5 : 3);
+        rect(L, gx0, top + 1, 3, 2, '#3a3a4a');
+        dot(L, gx0, top + 1, '#8ff7ff'); dot(L, gx0 + 1, top + 1, '#bff8ff'); dot(L, gx0 + 2, top + 1, '#8ff7ff');
+        dot(L, gx0, top + 2, '#2a2a3a'); dot(L, gx0 + 2, top + 2, '#2a2a3a');
+      }
+    }
+    if (a.hat === 'witch') {
+      const wc = a.hatCol || '#3a1a2a', wl = lt(wc, 0.32), wd = dk(wc, 0.35);
+      const by = top + 1;
+      poly(L, [[hx - 4, by], [hx - 1, Math.max(0, top - 5)], [hx + 2, Math.max(0, top - 7)], [hx + 6, Math.max(0, top - 6)], [hx + 4, Math.max(0, top - 4)], [hx + 2, top - 2], [hx + 4, by]], wc);
+      line(L, hx - 2, top - 1, hx + 2, Math.max(0, top - 5), wl, 1);
+      dot(L, hx + 3, Math.max(0, top - 6), wl); dot(L, hx + 5, Math.max(0, top - 6), wl);
+      ell(L, hx, by, B.hW / 2 + 3.4, 2.0, wc);
+      ell(L, hx - 1, by - 0.6, B.hW / 2 + 1.8, 0.9, wl);
+      rect(L, Math.floor(hx) - 4, by - 2, 9, 1, a.c3 || '#ffd76a');
+      dot(L, Math.floor(hx) + 3, by - 2, '#ffffff');
+    }
+    if (a.hat === 'pirate') {
+      const pc = a.hatCol || '#241a22', pl = lt(pc, 0.32);
+      poly(L, [[hL - 6, top + 2], [hL - 2, top - 4], [hx, top - 5], [hR + 2, top - 4], [hR + 6, top + 2], [hx, top + 3]], pc);
+      line(L, hL - 4, top - 1, hx, top - 2, pl, 1); line(L, hx, top - 2, hR + 4, top - 1, pl, 1);
+      line(L, hL - 5, top + 2, hx, top + 3, a.c3 || '#e8b64c', 1);
+      line(L, hx, top + 3, hR + 5, top + 2, a.c3 || '#e8b64c', 1);
+      rect(L, cxm - 1, top - 2, 3, 2, '#f2ead8'); dot(L, cxm - 1, top - 1, '#17121f'); dot(L, cxm + 1, top - 1, '#17121f');
+      dot(L, cxm, top, '#f2ead8');
+    }
+    if (a.hat === 'turban') {
+      const tc = a.hatCol || '#c8a050', tl = lt(tc, 0.35), td = dk(tc, 0.32);
+      ell(L, hx, top - 0.2, B.hW / 2 + 2.4, 3.0, tc);
+      ell(L, hx - 1, top - 1.2, B.hW / 2 + 1.0, 1.4, tl);
+      line(L, hx - 6, top, hx + 1, top - 1, td, 1);
+      line(L, hx - 5, top + 2, hx + 5, top + 1, td, 1);
+      rect(L, cxm, top + 1, 2, 2, '#ffe27a'); dot(L, cxm, top + 1, '#ffffff');
+      line(L, hR + 2, top + 1, hR + 4, g.shoulderY, tc, 2); dot(L, hR + 4, g.shoulderY + 1, tl);
+    }
+    if (a.eyepatch) {
+      rect(L, g.eL - 1, ey - 1, 4, 4, '#1c1620');
+      rect(L, g.eL, ey, 2, 2, '#2e2634');
+      line(L, g.eL + 3, ey - 2, hR + 1, ey - 3, '#1c1620', 1);
+      dot(L, g.eL - 1, ey - 1, '#3a3244');
+    }
+    if (a.ears === 'cat' || a.ears === 'fox') {
+      const ec = a.earCol || a.hair || '#e8a050';
+      const big = a.ears === 'fox' ? 1.3 : 1;
+      const hgt = Math.round(5 * big);
+      poly(L, [[hL, top + 2], [hL + 1, top - hgt], [hL + 5, top + 1]], ec);
+      dot(L, hL + 2, top - 1, '#ffb0c4'); dot(L, hL + 2, top, '#ffb0c4'); dot(L, hL + 3, top + 1, '#ffb0c4');
+      dot(L, hL + 1, top - hgt, lt(ec, 0.4));
+      poly(L, [[hR, top + 2], [hR - 1, top - hgt], [hR - 5, top + 1]], ec);
+      dot(L, hR - 2, top - 1, '#ffb0c4'); dot(L, hR - 2, top, '#ffc8d6'); dot(L, hR - 3, top + 1, '#ffb0c4');
+      dot(L, hR - 1, top - hgt, lt(ec, 0.4));
+    }
+    if (a.ears === 'elf' || a.ears === 'goblin') {
+      const ec = a.earCol || P.skin;
+      const len = a.ears === 'goblin' ? 5 : 4;
+      for (const s of [-1, 1]) {
+        const bx = s < 0 ? hL : hR;
+        poly(L, [[bx, headCy - 1], [bx + s * len, headCy - 2], [bx, headCy + 2]], ec);
+        dot(L, bx + s * 2, headCy - 1, dk(ec, 0.25)); dot(L, bx + s * (len - 1), headCy - 1, lt(ec, 0.3));
+      }
+    }
+  }
+
+  function frontHumanHead(L, a, g, P, sp) {
+    const B = g.B, hx = g.hx, hL = g.hL, hR = g.hR, headCy = g.headCy, top = g.headTop, headBot = g.headBot, ey = g.ey;
+    if (a.hood) {
+      const hc = a.hood;
+      ell(L, hx, headCy - 0.4, B.hW / 2 + 2.4, B.hH / 2 + 2.2, hc);
+      ell(L, hx - 1, headCy - 1.4, B.hW / 2 + 1.0, B.hH / 2 + 0.8, lt(hc, 0.2));
+      ell(L, hx, headCy - 0.3, B.hW / 2 + 1.5, B.hH / 2 + 1.3, hc);
+      for (const s of [-1, 1]) {
+        for (let y = headCy; y <= g.shoulderY + 1; y++) {
+          const t = (y - headCy) / Math.max(1, g.shoulderY + 1 - headCy);
+          const xa = Math.round(hx + s * (B.hW / 2 + 1.5 - t * 1.2));
+          dot(L, xa + s, y, s < 0 ? lt(hc, 0.12) : dk(hc, 0.15));
+          dot(L, xa + s * 2, y, dk(hc, 0.3));
+        }
+      }
+      if (a.feather) {
+        const fc = a.feather;
+        line(L, hR + 1, top + 1, hR + 4, Math.max(0, top - 3), fc, 2);
+        dot(L, hR + 5, Math.max(0, top - 4), lt(fc, 0.4)); dot(L, hR + 4, Math.max(0, top - 2), lt(fc, 0.2));
+      }
+    }
+    if (a.skull) {
+      const sc = '#e8e2cf', scD = '#a39c85';
+      ell(L, hx, headCy, B.hW / 2, B.hH / 2, sc);
+      ell(L, hx, headCy + 1.5, B.hW / 2 - 1.2, B.hH / 2 - 2.0, scD);
+      ell(L, hx, headCy + 0.2, B.hW / 2 - 0.4, B.hH / 2 - 0.5, sc);
+      const sk = '#17121f';
+      rect(L, g.eL - 1, ey - 1, 3, 3, sk); rect(L, g.eR, ey - 1, 3, 3, sk);
+      const gl = a.glow || '#8fdc6a';
+      dot(L, g.eL, ey, gl); dot(L, g.eL, ey - 1, lt(gl, 0.45)); dot(L, g.eL + 1, ey, dk(gl, 0.2));
+      dot(L, g.eR + 1, ey, gl); dot(L, g.eR + 1, ey - 1, lt(gl, 0.45)); dot(L, g.eR, ey, dk(gl, 0.2));
+      rect(L, Math.floor(hx) - 1, ey + 2, 2, 2, sk);
+      for (let x = hL + 3; x <= hR - 3; x++) dot(L, x, headBot - 1, ((x - hL) & 1) ? '#17121f' : dk(sc, 0.32));
+    } else {
+      ell(L, hx, headCy, B.hW / 2, B.hH / 2, P.skin);
+      for (let x = hL + 2; x <= hR - 2; x++) if (((x + 1) & 1)) dot(L, x, headBot, P.skinD);
+      dot(L, hL, ey + 2, P.skinD); dot(L, hR, ey + 2, P.skinD);
+      dot(L, hL + 2, ey, P.skinL); dot(L, hL + 1, ey - 1, P.skinL);
+      frontFace(L, a, g, P, ey);
+      if (!a.hood && !a.helm && !a.veil && a.ears !== 'cat' && a.ears !== 'fox') {
+        dot(L, hL - 1, headCy + 1, P.skin); dot(L, hR + 1, headCy + 1, P.skin);
+      }
+    }
+    frontHair(L, a, g, P, ey);
+    frontHeadgear(L, a, g, P, ey);
+  }
+
+  function frontCatHead(L, a, g, P) {
+    const B = g.B, hx = g.hx, hL = g.hL, hR = g.hR, headCy = g.headCy, top = g.headTop, headBot = g.headBot, ey = g.ey;
+    const fur = a.hair || '#e8a050', fur2 = a.hair2 || '#ffd090', furD = dk(fur, 0.3);
+    ell(L, hx, headCy, B.hW / 2, B.hH / 2, fur);
+    ell(L, hx, headCy + 2.2, B.hW / 2 - 2.2, B.hH / 2 - 2.6, mixc(fur, '#fff6e0', 0.76));
+    dot(L, Math.floor(hx) - 2, top + 2, furD); dot(L, Math.floor(hx) + 1, top + 2, furD); dot(L, hx, top + 3, furD);
+    dot(L, hL + 2, top + 3, furD); dot(L, hR - 2, top + 3, furD);
+    for (let x = hL + 3; x <= hR - 3; x += 2) dot(L, x, headBot, furD);
+    dot(L, hL + 2, top + 1, fur2); dot(L, hL + 3, top, fur2); dot(L, hR - 2, top + 1, fur2);
+    const eye = a.eye || '#5a8a4a';
+    for (const x0 of [g.eL, g.eR]) {
+      dot(L, x0, ey, '#ffffff'); dot(L, x0 + 1, ey, eye);
+      dot(L, x0, ey + 1, eye); dot(L, x0 + 1, ey + 1, dk(eye, 0.5));
+      dot(L, x0, ey - 1, furD); dot(L, x0 + 1, ey - 1, furD);
+    }
+    const nc = Math.floor(hx - 0.5);
+    dot(L, nc, ey + 2, '#ff7a90'); dot(L, nc + 1, ey + 2, '#ff7a90');
+    dot(L, nc, ey + 3, '#d85a70');
+    dot(L, nc - 2, ey + 4, furD); dot(L, nc - 1, ey + 4, furD);
+    dot(L, nc + 2, ey + 4, furD); dot(L, nc + 3, ey + 4, furD);
+    // 수염 (좌우)
+    line(L, hL + 1, ey + 4, hL - 2, ey + 3, '#fff6e0', 1);
+    line(L, hL + 1, ey + 5, hL - 2, ey + 6, '#e8dcc0', 1);
+    line(L, hR - 1, ey + 4, hR + 2, ey + 3, '#fff6e0', 1);
+    line(L, hR - 1, ey + 5, hR + 2, ey + 6, '#e8dcc0', 1);
+    // 삼각 귀
+    const hgt = 5;
+    poly(L, [[hL, top + 2], [hL + 1, top - hgt], [hL + 5, top + 1]], fur);
+    dot(L, hL + 2, top - 2, '#ffb0c4'); dot(L, hL + 2, top - 1, '#ffb0c4'); dot(L, hL + 3, top, '#ffb0c4');
+    dot(L, hL + 1, top - hgt, lt(fur, 0.4));
+    poly(L, [[hR, top + 2], [hR - 1, top - hgt], [hR - 5, top + 1]], fur);
+    dot(L, hR - 2, top - 2, '#ffb0c4'); dot(L, hR - 2, top - 1, '#ffb0c4'); dot(L, hR - 3, top, '#ffc8d6');
+    dot(L, hR - 1, top - hgt, lt(fur, 0.4));
+    if (a.blush) {
+      const bc = mixc(fur, '#ff7a9a', 0.5);
+      dot(L, hL + 2, ey + 3, bc); dot(L, hR - 2, ey + 3, bc);
+    }
+  }
+
+  function frontDragonkinHead(L, a, g, P) {
+    const B = g.B, hx = g.hx, hL = g.hL, hR = g.hR, headCy = g.headCy, top = g.headTop, headBot = g.headBot, ey = g.ey;
+    const skin = P.skin, skinD = P.skinD, skinL = P.skinL;
+    ell(L, hx, headCy - 0.5, B.hW / 2, B.hH / 2, skin);
+    // 정면 주둥이
+    ell(L, hx, headCy + 3.2, B.hW / 2 - 2.2, B.hH / 2 - 3.2, skin);
+    ell(L, hx, headCy + 2.6, B.hW / 2 - 3.2, B.hH / 2 - 4.2, skinL);
+    // 콧구멍
+    const nc = Math.floor(hx - 0.5);
+    dot(L, nc - 1, ey + 2, dk(skin, 0.5)); dot(L, nc + 2, ey + 2, dk(skin, 0.5));
+    // 입 · 이빨
+    line(L, hL + 3, ey + 4, hR - 3, ey + 4, dk(skin, 0.45), 1);
+    dot(L, hL + 4, ey + 3, '#fff6e0'); dot(L, hR - 4, ey + 3, '#fff6e0');
+    dot(L, nc, ey + 3, skinD); dot(L, nc + 1, ey + 3, skinD);
+    // 턱 음영 · 비늘
+    for (let x = hL + 3; x <= hR - 3; x += 2) dot(L, x, headBot, skinD);
+    dot(L, hL + 2, headCy, skinD); dot(L, hR - 2, headCy, skinD); dot(L, hL + 1, headCy + 1, skinD); dot(L, hR - 1, headCy + 1, skinD);
+    dot(L, hL + 3, top + 2, skinL); dot(L, hR - 3, top + 2, skinL);
+    // 눈 (발광)
+    const gl = a.glow || a.eye || '#ffd35a';
+    for (const x0 of [g.eL, g.eR]) {
+      rect(L, x0, ey, 2, 2, gl); dot(L, x0, ey, '#ffffff'); dot(L, x0 + 1, ey + 1, dk(gl, 0.55));
+      rect(L, x0 - 1, ey - 2, 4, 1, skinD);
+    }
+    // 큰 뿔 (좌우)
+    const hc = a.horns || '#c8e8a0';
+    for (const s of [-1, 1]) {
+      const bx = hx + s * (B.hW / 2 - 1.4), by = top + 2;
+      line(L, bx, by, bx + s * 3, by - 4, hc, 2);
+      line(L, bx + s * 3, by - 4, bx + s * 3, by - 7, lt(hc, 0.3), 2);
+      dot(L, bx + s * 3, by - 8, lt(hc, 0.45));
+      dot(L, bx + s * 1, by - 2, dk(hc, 0.2));
+    }
+    // 이마 뿔
+    line(L, hx, top, hx, top - 3, hc, 2); dot(L, hx, top - 4, lt(hc, 0.45));
+    // 볼 가시
+    const sp = a.c3 || P.c3;
+    dot(L, hL - 1, headCy + 2, sp); dot(L, hR + 1, headCy + 2, sp); dot(L, hL - 1, headCy + 4, sp); dot(L, hR + 1, headCy + 4, sp);
+  }
+
+  /* ══════════ 종족 정면: 바위 골렘 · 태엽 로봇 · 호박 요정 · 아기 용 ══════════ */
+  function drawGolemFront(L, a, frame) {
+    const P = palette(a);
+    const c1 = a.c1 || '#7a7a70', c1l = lt(c1, 0.28), c1d = dk(c1, 0.32), c1dd = dk(c1, 0.5);
+    const bob = frame === 'front1' ? -1 : 0;
+    const glow = a.glow || '#ffd35a';
+    const lava = a.aura && a.body === 'rock' && (a.weapon === 'none' && a.emblem);
+    // 다리
+    rect(L, 13, 31, 7, 8, c1dd); rect(L, 12, 38, 9, 2, dk(c1, 0.55));
+    rect(L, 24, 31, 7, 8, c1); rect(L, 23, 38, 9, 2, c1d);
+    dot(L, 16, 33, c1l); dot(L, 18, 35, c1d); dot(L, 14, 36, c1d);
+    dot(L, 26, 33, c1l); dot(L, 28, 35, c1d); dot(L, 30, 36, c1d);
+    // 몸통
+    ell(L, 21.5, 25 + bob, 12.0, 9.0, c1);
+    poly(L, [[11, 24 + bob], [15, 18 + bob], [28, 17 + bob], [33, 23 + bob], [32, 32 + bob], [12, 33 + bob]], c1);
+    ell(L, 21.5, 25 + bob, 12.0, 8.8, c1);
+    ell(L, 17, 21 + bob, 5.0, 3.2, c1l);
+    dot(L, 15, 19 + bob, lt(c1, 0.45)); dot(L, 16, 18 + bob, lt(c1, 0.45));
+    for (let x = 12; x <= 31; x++) if ((x + 21) % 3 !== 0) dot(L, x, 32 + bob, c1d);
+    for (let x = 14; x <= 29; x += 2) dot(L, x, 33 + bob, c1dd);
+    // 균열
+    line(L, 16, 23 + bob, 19, 27 + bob, c1d, 1); line(L, 19, 27 + bob, 18, 30 + bob, c1d, 1);
+    line(L, 27, 22 + bob, 25, 26 + bob, c1d, 1); dot(L, 24, 27 + bob, c1dd);
+    dot(L, 22, 29 + bob, c1d); dot(L, 14, 28 + bob, c1d); dot(L, 30, 29 + bob, c1d);
+    // 이끼
+    if (a.beltMoss) {
+      const m = a.beltMoss;
+      dot(L, 13, 17 + bob, m); dot(L, 14, 17 + bob, lt(m, 0.2)); dot(L, 15, 18 + bob, m); dot(L, 12, 18 + bob, dk(m, 0.2));
+      dot(L, 26, 33 + bob, m); dot(L, 27, 33 + bob, dk(m, 0.2));
+    }
+    // 용암 균열/문장
+    if (lava) {
+      const lc = a.c3 || '#ff7a2a', lg = glow;
+      line(L, 16, 21 + bob, 19, 26 + bob, lc, 1); line(L, 19, 26 + bob, 18, 30 + bob, lc, 1);
+      line(L, 26, 23 + bob, 25, 28 + bob, lc, 1);
+      dot(L, 17, 22 + bob, lg); dot(L, 20, 27 + bob, lg); dot(L, 25, 24 + bob, lg);
+      if (a.emblem) { rect(L, 21, 23 + bob, 2, 3, lg); dot(L, 21, 24 + bob, '#ffffff'); dot(L, 22, 25 + bob, lc); }
+    }
+    // 머리 (어깨 사이)
+    const hy0 = 11 + bob;
+    rect(L, 17, hy0 + 2, 10, 6, c1); rect(L, 16, hy0 + 3, 1, 4, c1d); rect(L, 27, hy0 + 3, 1, 4, c1d);
+    rect(L, 18, hy0 + 1, 8, 1, c1l); rect(L, 17, hy0 + 7, 10, 1, c1d);
+    dot(L, 18, hy0 + 1, lt(c1, 0.45)); dot(L, 19, hy0 + 1, lt(c1, 0.35));
+    rect(L, 19, hy0 + 3, 7, 1, c1d);
+    // 눈 (발광 좌우)
+    for (const exx of [18, 23]) {
+      rect(L, exx, hy0 + 4, 2, 2, glow); dot(L, exx, hy0 + 4, '#ffffff'); dot(L, exx + 1, hy0 + 5, lt(glow, 0.2));
+    }
+    rect(L, 20, hy0 + 6, 3, 1, c1dd);
+    if (a.horns) {
+      const hc = a.horns;
+      line(L, 17, hy0 + 2, 13, hy0 - 2, hc, 2); dot(L, 12, hy0 - 3, lt(hc, 0.3));
+      line(L, 26, hy0 + 2, 30, hy0 - 2, hc, 2); dot(L, 31, hy0 - 3, lt(hc, 0.3));
+    }
+    // 어깨 바위 (좌우)
+    ell(L, 11, 20 + bob, 5.6, 5.0, c1d); ell(L, 10.5, 18.5 + bob, 3.4, 2.2, c1);
+    dot(L, 8, 17 + bob, lt(c1, 0.4)); dot(L, 9, 22 + bob, c1dd);
+    ell(L, 32, 20 + bob, 5.6, 5.0, c1); ell(L, 31.5, 18.5 + bob, 3.4, 2.2, c1l);
+    dot(L, 34, 18 + bob, lt(c1, 0.45)); dot(L, 34, 22 + bob, c1d); dot(L, 30, 23 + bob, c1d);
+    // 양팔 + 주먹
+    for (const s of [-1, 1]) {
+      const sx0 = s < 0 ? 11 : 32, sy0 = 24 + bob;
+      const fx = s < 0 ? 8 : 35, fy = 31 + bob;
+      line(L, sx0, sy0, fx, fy, c1dd, 6); line(L, sx0, sy0 - 1, fx, fy - 1, c1d, 4); line(L, sx0 - s, sy0 - 2, fx - s, fy - 2, c1, 2);
+      ell(L, fx, fy + 1, 4.2, 3.8, c1); ell(L, fx - 1, fy, 2.4, 2.0, c1l);
+      dot(L, fx + 2, fy + 2, c1d); dot(L, fx - 2, fy + 2, c1d); dot(L, fx, fy + 2, c1dd);
+    }
+    if (lava) {
+      dot(L, 10, 8 + bob, glow); dot(L, 11, 6 + bob, a.c3 || '#ff7a2a'); dot(L, 33, 7 - bob, a.c3 || '#ff7a2a'); dot(L, 34, 5 - bob, glow);
+    }
+  }
+
+  function drawRobotFront(L, a, frame) {
+    const P = palette(a);
+    const c1 = a.c1 || '#b0b0a0', c1l = lt(c1, 0.4), c1d = dk(c1, 0.32), c1dd = dk(c1, 0.5);
+    const c3 = a.c3 || '#ffd35a', c3l = lt(c3, 0.4);
+    const glow = a.glow || '#8ff7ff';
+    const bob = frame === 'front1' ? -1 : 0;
+    // 태엽 열쇠 (등 뒤 오른쪽)
+    rect(L, 29, 21 + bob, 5, 2, c1dd);
+    rect(L, 34, 18 + bob, 2, 8, c3); rect(L, 33, 17 + bob, 4, 2, c3l); rect(L, 33, 25 + bob, 4, 2, dk(c3, 0.3));
+    dot(L, 34, 18 + bob, c3l);
+    // 다리
+    rect(L, 15, 31 + bob, 6, 7, c1dd); rect(L, 14, 38, 8, 2, c1d);
+    dot(L, 17, 34 + bob, c1d); dot(L, 19, 36 + bob, c1d);
+    rect(L, 23, 31 + bob, 6, 7, c1); rect(L, 22, 38, 8, 2, c1d);
+    rect(L, 23, 31 + bob, 1, 7, c1l); rect(L, 26, 34 + bob, 2, 2, c3); dot(L, 27, 31 + bob, c1l); dot(L, 28, 33 + bob, c1d);
+    // 몸통
+    rect(L, 14, 19 + bob, 15, 12, c1);
+    rect(L, 14, 19 + bob, 15, 2, c1l); rect(L, 14, 29 + bob, 15, 2, c1d);
+    rect(L, 14, 21 + bob, 1, 8, c1l); rect(L, 28, 21 + bob, 1, 8, c1dd);
+    rect(L, 15, 31 + bob, 13, 1, c1dd);
+    // 가슴 코어
+    rect(L, 19, 23 + bob, 5, 5, c1dd); rect(L, 20, 24 + bob, 3, 3, dk(glow, 0.35)); rect(L, 21, 25 + bob, 1, 1, glow);
+    rect(L, 16, 22 + bob, 1, 1, c3); rect(L, 26, 22 + bob, 1, 1, c3); rect(L, 16, 27 + bob, 1, 1, c3); rect(L, 26, 27 + bob, 1, 1, c3);
+    line(L, 16, 26 + bob, 18, 26 + bob, c1d, 1);
+    // 어깨 박스
+    rect(L, 8, 18 + bob, 6, 5, a.shoulder || c1d); rect(L, 8, 18 + bob, 6, 1, lt(a.shoulder || c1d, 0.35));
+    rect(L, 29, 18 + bob, 6, 5, a.shoulder || c1d); rect(L, 29, 18 + bob, 6, 1, lt(a.shoulder || c1d, 0.4));
+    dot(L, 9, 21 + bob, c3); dot(L, 34, 21 + bob, c3);
+    // 머리
+    const hx0 = 15, hy0 = 10 + bob;
+    rect(L, hx0, hy0, 13, 9, a.robotHead || c1);
+    rect(L, hx0 + 1, hy0, 11, 1, lt(a.robotHead || c1, 0.4));
+    rect(L, hx0, hy0 + 7, 13, 2, c1d);
+    rect(L, hx0 + 2, hy0 + 2, 9, 4, c1dd);
+    ellRing(L, hx0 + 6.5, hy0 + 4, 3.0, 3.0, 0.42, c1l);
+    ell(L, hx0 + 6.5, hy0 + 4, 2.0, 2.0, glow);
+    dot(L, hx0 + 5, hy0 + 3, '#ffffff'); dot(L, hx0 + 8, hy0 + 5, dk(glow, 0.35));
+    dot(L, hx0 + 3, hy0 + 4, lt(glow, 0.35)); dot(L, hx0 + 10, hy0 + 4, lt(glow, 0.35));
+    // 스피커 그릴 입
+    dot(L, hx0 + 4, hy0 + 7, c1dd); dot(L, hx0 + 6, hy0 + 7, c1dd); dot(L, hx0 + 7, hy0 + 7, c1dd); dot(L, hx0 + 9, hy0 + 7, c1dd);
+    dot(L, hx0 - 1, hy0 + 4, c3); dot(L, hx0 + 13, hy0 + 4, c3);
+    // 안테나
+    rect(L, hx0 + 6, hy0 - 3, 1, 3, c1d); ell(L, hx0 + 6.5, hy0 - 4, 1.6, 1.4, c3); dot(L, hx0 + 6, hy0 - 4, c3l);
+    // 왼팔 + 망치
+    let ax = 9, ay = 25 + bob, ang = -1.62;
+    line(L, 10, 23 + bob, ax, ay, c1dd, 4);
+    line(L, 10, 23 + bob, ax, ay - 1, c1l, 2);
+    ell(L, ax, ay, 2.4, 2.4, c1);
+    drawWeaponAt(L, 'hammer', 'hammer', ax, ay, ang, a, P);
+    // 오른팔
+    line(L, 32, 23 + bob, 34, 28 + bob, c1dd, 4);
+    line(L, 32, 23 + bob, 34, 27 + bob, c1l, 2);
+    ell(L, 34, 29 + bob, 2.4, 2.4, c1);
+    dot(L, 35, 30 + bob, c3);
+    if (frame === 'front1') {
+      dot(L, 8, 15 + bob, 'rgba(220,230,240,0.7)'); dot(L, 6, 13 + bob, 'rgba(220,230,240,0.45)');
+    }
+  }
+
+  function drawPumpkinFront(L, a, frame) {
+    const pkc = a.pumpkin || '#ff9a2a';
+    const pkL = lt(pkc, 0.42), pkD = dk(pkc, 0.36);
+    const bob = frame === 'front1' ? -1 : 0;
+    const cx = 21.5, cy = 22 + bob;
+    const wg = a.wings || { c1: '#ffe27a', c2: '#ff9a2a' };
+    const wc = wg.c1 || '#ffe27a', wd = wg.c2 || dk(wc, 0.3);
+    for (const s of [-1, 1]) {
+      ell(L, cx + s * 9.5, cy - 2, 2.4, 4.6, lt(wc, 0.2));
+      ell(L, cx + s * 8.5, cy + 3, 2.0, 3.2, lt(wc, 0.05));
+      dot(L, cx + s * 10, cy - 5, '#fff7c0'); dot(L, cx + s * 9, cy + 4, wd);
+    }
+    ell(L, cx, cy, 8.4, 7.6, pkD);
+    ell(L, cx, cy - 0.4, 7.8, 7.0, pkc);
+    for (let i = -1; i <= 1; i++) {
+      const ox = i * 4.0;
+      for (let y = -5; y <= 5; y++) {
+        const xx = Math.round(cx + ox - (i === 0 ? 0.5 : 0));
+        dot(L, xx, cy + y, i === 0 ? pkD : (i < 0 ? pkD : dk(pkc, 0.2)));
+      }
+    }
+    ell(L, cx, cy - 0.6, 6.0, 5.2, pkc);
+    ell(L, cx - 2.6, cy - 3.8, 2.4, 1.5, pkL); dot(L, cx - 3.4, cy - 4.6, '#fff2c0');
+    dot(L, cx + 3, cy + 4.4, pkD); dot(L, cx - 2, cy + 5, pkD);
+    rect(L, Math.round(cx) - 1, Math.round(cy) - 9, 2, 2, '#4e7a2a');
+    rect(L, Math.round(cx), Math.round(cy) - 11, 2, 2, '#3e6a20');
+    dot(L, Math.round(cx) + 2, Math.round(cy) - 10, '#6a9a3a');
+    // 얼굴
+    const glowC = '#ffe27a', hot = '#fffbe0', sock = '#3a1408';
+    const lit = frame === 'front1';
+    const iy = Math.round(cy) - 3;
+    // 눈 (삼각형) — 왼쪽 16..18 / 오른쪽 25..27
+    for (const ex0 of [16, 25]) {
+      dot(L, ex0 + 1, iy, sock);
+      dot(L, ex0, iy + 1, sock); dot(L, ex0 + 1, iy + 1, lit ? hot : glowC); dot(L, ex0 + 2, iy + 1, sock); dot(L, ex0 + (ex0 < 21 ? 3 : -1), iy + 1, sock);
+      dot(L, ex0, iy + 2, sock); dot(L, ex0 + 1, iy + 2, glowC); dot(L, ex0 + 2, iy + 2, lit ? hot : glowC); dot(L, ex0 + (ex0 < 21 ? 3 : -1), iy + 2, sock);
+      dot(L, ex0, iy + 2, sock);
+    }
+    // 코
+    dot(L, 21, iy + 3, sock); dot(L, 22, iy + 3, sock);
+    // 입 (지그재그 톱니 미소)
+    const my = Math.round(cy) + 3;
+    dot(L, 17, my - 1, sock); dot(L, 26, my - 1, sock);
+    for (let i = 0; i < 6; i++) {
+      const x0 = 16 + i * 2;
+      dot(L, x0, my, sock); dot(L, x0 + 1, my, (i % 2 === 0) ? (lit ? hot : glowC) : sock);
+      dot(L, x0, my + 1, (i % 2 === 0) ? sock : glowC); dot(L, x0 + 1, my + 1, (i % 2 === 0) ? (lit ? hot : glowC) : sock);
+    }
+    if (lit) {
+      dot(L, 28, cy - 3, lt(glowC, 0.4)); dot(L, 30, cy - 5, glowC); dot(L, 13, cy - 4, glowC);
+      dot(L, 29, cy + 3, glowC); dot(L, 14, cy + 5, glowC);
+    }
+    const w1 = frame === 'front1' ? 1 : 0;
+    dot(L, cx + 10, cy + 7 - w1, '#ffd35a'); dot(L, cx + 11, cy + 9 + w1, '#ff9a2a');
+    dot(L, cx - 11, cy + 8 + w1, '#ffd35a'); dot(L, cx - 12, cy + 6 - w1, '#ffb23a');
+  }
+
+  function drawDragonletFront(L, a, frame) {
+    const P = palette(a);
+    const c1 = a.skin || '#8fe0b0', c1l = lt(c1, 0.35), c1d = a.skinD || dk(c1, 0.3), c1dd = dk(c1, 0.5);
+    const belly = a.belly || '#e8fff0';
+    const bob = frame === 'front1' ? -1 : 0;
+    const cx = 21.5;
+    const wg = a.wings || { c1: '#a8f0c8', c2: '#5ab080' };
+    const wc = wg.c1 || c1l, wc2 = wg.c2 || c1d;
+    // 꼬리 (오른쪽)
+    line(L, cx + 6, 32 + bob, cx + 12, 31 + bob, c1, 3);
+    line(L, cx + 12, 31 + bob, cx + 14, 27 + bob, c1, 2);
+    line(L, cx + 14, 27 + bob, cx + 13, 24 + bob, c1l, 2);
+    poly(L, [[cx + 13, 24 + bob], [cx + 17, 21 + bob], [cx + 12, 21 + bob], [cx + 11, 23 + bob]], a.c3 || '#ffe27a');
+    dot(L, cx + 12, 30 + bob, c1d); dot(L, cx + 13, 28 + bob, c1d);
+    // 좌우 날개 (뒤)
+    for (const s of [-1, 1]) {
+      const bx = cx + s * 3.5, by = 27 + bob;
+      const P2 = (px, py) => [bx + s * px, by + py];
+      poly(L, [P2(0, 0), P2(5, -8), P2(9, -9), P2(7, -4), P2(9, -2), P2(4, -1), P2(3, 2)], wc2);
+      line(L, bx, by, bx + s * 8, by - 8, wc, 1);
+      line(L, bx, by + 1, bx + s * 8, by - 3, wc, 1);
+      dot(L, bx + s * 8, by - 9, lt(wc, 0.4));
+    }
+    // 뒷발
+    rect(L, 12, 35 + bob, 4, 4, c1dd); rect(L, 11, 38, 6, 2, c1d); dot(L, 12, 39, '#ffe27a'); dot(L, 15, 39, '#ffe27a');
+    rect(L, 28, 35 + bob, 4, 4, c1dd); rect(L, 27, 38, 6, 2, c1d); dot(L, 31, 39, '#ffe27a'); dot(L, 28, 39, '#ffe27a');
+    // 몸통
+    ell(L, cx, 32 + bob, 7.5, 5.2, c1);
+    ell(L, cx - 1.5, 30.5 + bob, 5.4, 3.2, c1l);
+    ell(L, cx, 34 + bob, 4.2, 3.0, belly);
+    dot(L, cx - 2, 34 + bob, dk(belly, 0.2)); dot(L, cx + 2, 35 + bob, dk(belly, 0.15));
+    // 앞발
+    rect(L, 17, 34 + bob, 4, 5, c1); rect(L, 16, 39, 5, 1, c1d); rect(L, 17, 35 + bob, 1, 3, c1l);
+    rect(L, 23, 34 + bob, 4, 5, c1); rect(L, 23, 39, 5, 1, c1d); rect(L, 23, 35 + bob, 1, 3, c1l);
+    // 목 + 머리
+    line(L, cx, 28 + bob, cx, 24 + bob, c1, 7);
+    const hy = 19 + bob;
+    ell(L, cx, hy, 6.2, 5.4, c1);
+    ell(L, cx - 1.4, hy - 1.6, 4.2, 3.0, c1l);
+    // 주둥이
+    ell(L, cx, hy + 3, 3.8, 2.6, c1);
+    ell(L, cx, hy + 2.6, 2.8, 1.7, c1l);
+    dot(L, cx - 1.6, hy + 1.5, dk(c1, 0.55)); dot(L, cx + 1.6, hy + 1.5, dk(c1, 0.55));
+    line(L, cx - 2, hy + 3.6, cx + 2, hy + 3.6, dk(c1, 0.45), 1);
+    dot(L, cx - 1, hy + 4, '#ffffff'); dot(L, cx + 1, hy + 4, '#ffffff');
+    // 눈 (크게, 좌우)
+    const eye = a.eye || '#ffd35a';
+    for (const ex0 of [16, 24]) {
+      rect(L, ex0, hy - 2, 2, 2, eye); dot(L, ex0, hy - 2, '#ffffff'); dot(L, ex0 + 1, hy - 1, '#3a2a10');
+      dot(L, ex0, hy - 3, dk(c1, 0.4)); dot(L, ex0 + 1, hy - 3, dk(c1, 0.4));
+    }
+    // 뿔
+    const hc = a.horns || '#d0ffe0';
+    for (const s of [-1, 1]) {
+      const bx = cx + s * 4.5, by = hy - 4;
+      line(L, bx, by, bx + s * 2.5, by - 4, hc, 2);
+      dot(L, bx + s * 2.5, by - 5, lt(hc, 0.4));
+    }
+    // 등 가시
+    dot(L, cx - 3, 26 + bob, a.c3 || '#ffe27a'); dot(L, cx + 3, 26 + bob, a.c3 || '#ffe27a');
+  }
+
+  function renderFrontFrame(id, a, def, frame) {
+    const L = newLayer();
+    const sp = speciesOf(id);
+    if (sp === 'golem') drawGolemFront(L, a, frame);
+    else if (sp === 'robot') drawRobotFront(L, a, frame);
+    else if (sp === 'pumpkin') drawPumpkinFront(L, a, frame);
+    else if (sp === 'dragonlet') drawDragonletFront(L, a, frame);
+    else {
+      const B = BUILDS[a.build] || BUILDS.hero;
+      const g = frontGeo(a, frame, B);
+      const P = palette(a);
+      frontCape(L, a, g);
+      frontWings(L, a, g);
+      frontTail(L, a, g);
+      frontQuiver(L, a, g, P);
+      frontHairBack(L, a, g, P);
+      frontScarfTail(L, a, g);
+      frontCollar(L, a, g);
+      if (sp === 'mer') frontMerTail(L, a, g, P);
+      else frontLegs(L, a, g, P);
+      frontTorso(L, a, g, P, sp);
+      frontWeapon(L, a, g, P, sp, def);
+      if (sp === 'catfolk') frontCatHead(L, a, g, P);
+      else if (sp === 'dragonkin') frontDragonkinHead(L, a, g, P);
+      else frontHumanHead(L, a, g, P, sp);
+    }
+    return bake(L, 21.5);
+  }
+
   function renderFrame(id, a, def, frame) {
+    if (frame === 'front0' || frame === 'front1') return renderFrontFrame(id, a, def, frame);
     const L = newLayer();
     const sp = speciesOf(id);
     if (sp === 'slime') drawSlime(L, a, frame, false);
@@ -1885,6 +3066,7 @@ const ART = (() => {
     const frame = pickFrame(a, def, opt, t);
     const entry = spriteFor(cacheKey + '|' + frame, () => renderFrame(id, a, def, frame));
     const facing = opt.facing === -1 ? -1 : 1;
+    const axBase = (frame === 'front0' || frame === 'front1') ? 21.5 : AX;
     const flash = cl(opt.flash || 0, 0, 1);
     const hurt = cl(opt.hurt || 0, 0, 1);
     const sil = !!opt.sil;
@@ -1899,7 +3081,7 @@ const ART = (() => {
     if (!opt.noShadow && !sil) {
       const span = cl(entry.sx1 - entry.sx0 + 5, 10, 36);
       const sh = shadowFor(span);
-      const leftCol = Math.round((entry.sx0 + entry.sx1 + 1) / 2 - span / 2) - AX;
+      const leftCol = Math.round((entry.sx0 + entry.sx1 + 1) / 2 - span / 2) - axBase;
       g.drawImage(sh, leftCol * k, (FEET - 2) * k, span * k, 6 * k);
     }
     // ── 각성/시전 오라 ──
@@ -1914,7 +3096,7 @@ const ART = (() => {
 
     g.scale(facing * k, k);
     const knock = hurt > 0.03 ? -Math.round(hurt * 1.5) : 0;
-    const dx = -AX + knock, dy = -(FEET + 1);
+    const dx = -axBase + knock, dy = -(FEET + 1);
 
     if (sil) {
       g.drawImage(tinted(entry, 'sil', SIL), dx, dy);
