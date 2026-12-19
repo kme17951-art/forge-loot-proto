@@ -184,7 +184,7 @@ function synergyBonus(team) {
 /* ═════════ 영혼 공명석 · 영입/방출 ═════════ */
 function gradeOf(charId) {
   const g = SAVE.roster[charId];
-  return g == null ? null : clamp(g, 0, 7);
+  return g == null ? null : clamp(g, 0, GRADES.length - 1);
 }
 function gradeMul(charId) {
   const g = gradeOf(charId);
@@ -240,7 +240,7 @@ function releaseChar(charId) {
 function gradeUp(charId, steps) {
   const g = gradeOf(charId);
   if (g == null) return;
-  SAVE.roster[charId] = clamp(g + steps, 0, 7);
+  SAVE.roster[charId] = clamp(g + steps, 0, GRADES.length - 1);
 }
 
 /* ═════════ 유닛 생성 ═════════ */
