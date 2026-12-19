@@ -38,6 +38,7 @@ const TAGS = {
 };
 
 /* ══════════ 공명 등급 (E → SSS) ══════════ */
+/* E → D → C → B → A → S → SS → SSS → SSS+ */
 const GRADES = [
   { l: 'E', col: '#9a9aa8', mul: 1.00 },
   { l: 'D', col: '#8fdc6a', mul: 1.12 },
@@ -46,9 +47,10 @@ const GRADES = [
   { l: 'A', col: '#ffc63f', mul: 1.54 },
   { l: 'S', col: '#ff6a3d', mul: 1.72 },
   { l: 'SS', col: '#ff3a8a', mul: 1.90 },
-  { l: 'SSS', col: '#ffffff', mul: 2.10 }
+  { l: 'SSS', col: '#fff0a0', mul: 2.10 },
+  { l: 'SSS+', col: '#8ff7ff', mul: 2.32 }
 ];
-const GRADE_W = [34, 26, 19, 12, 6, 2.4, 0.5, 0.1];   // 영입 확률(%)
+const GRADE_W = [33, 26, 19, 12, 6.4, 2.5, 0.5, 0.07, 0.02];   // 영입 확률(%)
 function rollGrade() {
   const total = GRADE_W.reduce((a, b) => a + b, 0);
   let r = Math.random() * total;

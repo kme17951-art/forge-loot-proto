@@ -385,12 +385,14 @@ function gradeBadge(x, y, charId, size) {
   const g = gradeOf(charId);
   if (g == null) return;
   const G0 = GRADES[g];
-  const sc = size || 9;
+  const h = (size || 9) * 0.85;
+  const w = h + Math.max(0, G0.l.length - 1) * h * 0.55;
   ctx.fillStyle = 'rgba(8,6,14,0.9)';
-  ctx.fillRect(x, y, sc, sc * 0.85);
+  ctx.fillRect(x, y, w, h);
   ctx.fillStyle = G0.col;
-  ctx.fillRect(x + 0.5, y + 0.5, sc - 1, sc * 0.85 - 1);
-  txtC(G0.l, x + sc / 2, y + (G0.l.length > 1 ? (sc * 0.85 - sc * 0.55) / 2 : 1), sc * 0.62, '#0d0a16');
+  ctx.fillRect(x + 0.5, y + 0.5, w - 1, h - 1);
+  const fs = G0.l.length > 2 ? h * 0.52 : h * 0.66;
+  txtC(G0.l, x + w / 2, y + (h - fs) / 2, fs, '#0d0a16');
 }
 function drawBench() {
   const b = LAYOUT.bench;
@@ -606,10 +608,12 @@ function drawCharModal(charId) {
   const asc = !!SAVE.asc[c.id];
   const gidx = gradeOf(c.id);
   const gcol = gidx == null ? '#6a6088' : GRADES[gidx].col;
-  txt(c.name + (asc ? '  ★' : ''), px + 8 + (gidx != null ? 16 : 0), py + 6, 9, asc ? '#ffe9a0' : '#f0eaff');
+  txt(c.name + (asc ? '  ★' : ''), px + 8 + (gidx != null ? 9 + GRADES[gidx].l.length * 3.2 + 3 : 0), py + 6, 9, asc ? '#ffe9a0' : '#f0eaff');
   if (gidx != null) {
-    ctx.fillStyle = gcol; ctx.fillRect(px + 7, py + 5, 13, 11);
-    txtC(GRADES[gidx].l, px + 13.5, py + 7, GRADES[gidx].l.length > 1 ? 5 : 7, '#0d0a16');
+    const gl = GRADES[gidx].l;
+    const bw = 9 + gl.length * 3.2;
+    ctx.fillStyle = gcol; ctx.fillRect(px + 7, py + 5, bw, 11);
+    txtC(gl, px + 7 + bw / 2, py + 7, gl.length > 2 ? 4.6 : gl.length > 1 ? 5.4 : 7, '#0d0a16');
   }
   btn('close', px + pw - 18, py + 4, 14, 12, 'X', { bg: '#3a2030', border: '#a06a80' });
   txt(c.role + ' · ' + c.tag, px + 8, py + 18, 6, TAGS[c.tag] ? TAGS[c.tag].col : '#8ff7ff');
