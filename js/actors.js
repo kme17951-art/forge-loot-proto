@@ -212,6 +212,9 @@ function doAttack(st) {
       ang: lerp(P.swingFrom, P.swingTo, 0.35 + t * 0.2), r: reach, col: P.slashCol, w: w.arc * (st.range || 1)
     });
   }
+  // 살짝 앞으로 파고들기
+  P.knockVX += Math.cos(baseAng) * 42;
+  P.knockVY += Math.sin(baseAng) * 42;
   if (hits > 0) { hitstop(0.05); shake(1.4); }
 }
 function damageEnemy(e, dmg, ang, st) {

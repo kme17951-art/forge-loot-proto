@@ -270,6 +270,20 @@ function drawPortal() {
   }
   txtC('다음 층', sx, sy - 40, 7, '#ffe9a0');
 }
+function drawMotes() {
+  const t = G.time;
+  const n = V.w < 260 ? 22 : 34;
+  for (let i = 0; i < n; i++) {
+    const seed = i * 97.13;
+    const x = ((seed * 13 + t * (4 + (i % 5))) % (G.arena.w)) - G.cam.x * 0;
+    const px0 = ((seed * 37.7 + t * (3 + (i % 3))) % V.w);
+    const py0 = ((seed * 53.3 + Math.sin(t * 0.6 + i) * 6 - t * (2 + (i % 4))) % V.h + V.h) % V.h;
+    const sx = Math.round(px0), sy = Math.round(py0);
+    const a = 0.10 + 0.16 * (0.5 + 0.5 * Math.sin(t * 2 + i));
+    ctx.fillStyle = 'rgba(255,225,170,' + a.toFixed(3) + ')';
+    ctx.fillRect(sx, sy, 1, 1);
+  }
+}
 function drawDarkness() {
   const px = P.x - G.cam.x, py = P.y - G.cam.y;
   const g = ctx.createRadialGradient(px, py - 6, 40, px, py - 6, Math.max(V.w, V.h) * 0.78);
@@ -284,7 +298,7 @@ function drawDarkness() {
 function drawHUD() {
   const W = V.w;
   // HP
-  const hpW = Math.min(96, W * 0.44), hpX = 14, hpY = 9;
+  const hpW = Math.min(84, W * 0.4), hpX = 14, hpY = 9;
   const st = playerStats();
   // 하트 아이콘
   ctx.drawImage(SPR.heart, 4, hpY - 1);
@@ -330,11 +344,11 @@ function drawHUD() {
   const it = SAVE.equipped ? SAVE.inv.find(i => i.uid === SAVE.equipped) : null;
   const bx = 6, by = 24;
   const eqw = SAVE.equipped ? SAVE.inv.find(i => i.uid === SAVE.equipped) : null;
-  panel(bx, by, 84, 16, { bg: 'rgba(10,8,18,0.82)', border: eqw ? RAR[eqw.rarity].col : '#3e3656', inner: false });
+  panel(bx, by, 74, 15, { bg: 'rgba(10,8,18,0.82)', border: eqw ? RAR[eqw.rarity].col : '#3e3656', inner: false });
   if (it) {
     ctx.drawImage(getWeaponSpriteO(it.type, it.rarity, it.awaken), bx + 1, by - 1, 18, 18);
-    txt(it.name.slice(0, 9), bx + 18, by + 2, 6, RAR[it.rarity].col);
-    txt('ATK ' + playerAtkValue(), bx + 18, by + 9, 5, '#c8c0d8', 'left', '600');
+    txt(it.name.slice(0, 8), bx + 17, by + 1, 5.5, RAR[it.rarity].col);
+    txt('ATK ' + playerAtkValue(), bx + 17, by + 8, 5, '#c8c0d8', 'left', '600');
   } else {
     txt('맨손', bx + 8, by + 3, 6, '#9a90b8');
     txt('ATK ' + playerAtkValue(), bx + 8, by + 10, 5, '#c8c0d8', 'left', '600');
@@ -356,8 +370,8 @@ function drawHUD() {
   }
 
   // 상단 버튼들
-  const pillW = 34, pillH = 12, gap = 3;
-  const rowY = 42;
+  const pillW = 30, pillH = 11, gap = 3;
+  const rowY = 40;
   btnUI('forge', 6, rowY, pillW, pillH, '모루');
   btnUI('shop', 6 + pillW + gap, rowY, pillW, pillH, '강화');
   btnUI('char', 6 + (pillW + gap) * 2, rowY, pillW, pillH, '캐릭');
@@ -707,7 +721,7 @@ function drawTitle() {
   const cx = W / 2;
   const compact = H < 250;
   const ls = compact ? 4 : 5;
-  const top = compact ? 6 : Math.max(8, Math.round(H * 0.05));
+  const top = compact ? 8 : Math.max(10, Math.round(H * 0.055));
   const lineH = 5 * ls;
   // 횃불
   [cx - (compact ? 74 : 86), cx + (compact ? 66 : 78)].forEach((x, i) => {
@@ -766,9 +780,9 @@ function drawSelect() {
   btnUI('close', W - 20, 6, 14, 12, 'X', { bg: '#3a2030', border: '#a06a80' });
 
   const narrow = W < 340;
-  const top = 30;
+  const top = narrow ? 28 : 26;
   const cardW = narrow ? W - 10 : (W - 16) / 2;
-  const cardH = narrow ? Math.min(82, (H - top - 10) / 4 - 3) : Math.min(104, (H - top - 10) / 2 - 4);
+  const cardH = narrow ? Math.min(84, (H - top - 12) / 4 - 3) : Math.min(92, (H - top - 22) / 2 - 4);
   CHAR_DEFS.forEach((c, i) => {
     const cx = narrow ? 5 : 5 + (i % 2) * (cardW + 6);
     const cy = narrow ? top + i * (cardH + 4) : top + Math.floor(i / 2) * (cardH + 5);
@@ -788,8 +802,8 @@ function drawSelect() {
     txt((i + 1) + '. ' + c.name, tx, cy + 4, 6.5, asc ? '#ffe9a0' : '#f0eaff');
     txt('특성 · ' + c.trait.name, tx, cy + 13, 6, '#8ff7ff');
     wrapText(c.trait.desc, tx, cy + 21, cardW - (16 * sc + 14), 5, '#c8c0dc', 7);
-    ctx.fillStyle = '#3a3450'; ctx.fillRect(tx, cy + 40, cardW - (16 * sc + 14), 0.6);
-    const hy = Math.min(cy + 45, cy + cardH - 22);
+    ctx.fillStyle = '#3a3450'; ctx.fillRect(tx, cy + cardH - 27, cardW - (16 * sc + 14), 0.6);
+    const hy = cy + cardH - 23;
     if (asc) {
       txt('★ ' + c.asc.name, tx, hy, 6, c.asc.aura || '#ffd76a');
       wrapText(c.asc.passive.desc, tx, hy + 9, cardW - (16 * sc + 14), 4.5, '#c0b0e0', 6);
@@ -799,7 +813,7 @@ function drawSelect() {
     }
     uiHot.push({ id: 'pickchar', x: cx, y: cy, w: cardW, h: cardH, data: c.id });
   });
-  txtC('카드를 누르면 이 캐릭터로 시작합니다', W / 2, H - 10, 5, '#7a7098', '600');
+  if (top + (narrow ? 4 * (cardH + 4) : 2 * (cardH + 5)) < H - 10) txtC('카드를 누르면 이 캐릭터로 시작합니다', W / 2, H - 9, 5, '#7a7098', '600');
 }
 
 /* ═════════════ 오버레이: 사망/클리어/일시정지/각성 ═════════════ */
@@ -1076,6 +1090,7 @@ function draw() {
   drawParticles();
   drawTexts();
   G.cam.x = camX0; G.cam.y = camY0;
+  drawMotes();
   drawDarkness();
   // 화면 플래시
   if (G.flashWhite > 0) { ctx.fillStyle = 'rgba(255,255,255,' + Math.min(0.5, G.flashWhite * 0.4) + ')'; ctx.fillRect(0, 0, W, H); }
