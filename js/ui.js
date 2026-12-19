@@ -1130,6 +1130,8 @@ function loop(ts) {
 /* ═════════════ 부트 ═════════════ */
 function boot() {
   resize();
+  // 저장된 장비와 uid 충돌 방지
+  UID = Math.max(1, SAVE.inv.reduce((m, i) => Math.max(m, i.uid || 0), 0) + 1);
   G.state = 'title';
   buildFloor(1);
   resetPlayer(true);
