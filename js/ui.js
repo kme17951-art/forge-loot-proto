@@ -1067,7 +1067,14 @@ function update(dt) {
     updateSpawner(dt);
     // 카메라 (보스전엔 보스도 화면에 담기게)
     let fx = P.x, fy = P.y;
-    if (G.boss) { fx = P.x * 0.62 + G.boss.x * 0.38; fy = P.y * 0.62 + G.boss.y * 0.38; }
+    if (G.boss) {
+      const bx = G.boss.x, by = G.boss.y;
+      const bh = G.boss.size * 1.45 + 10;
+      const minX = Math.min(P.x, bx) - 18, maxX = Math.max(P.x, bx) + 18;
+      const minY = Math.min(P.y - 14, by - bh), maxY = Math.max(P.y + 12, by + 10);
+      fx = (minX + maxX) / 2;
+      fy = (minY + maxY) / 2;
+    }
     const tx = clamp(fx - V.w / 2, 0, Math.max(0, G.arena.w - V.w));
     const ty = clamp(fy - V.h / 2, 0, Math.max(0, G.arena.h - V.h));
     G.cam.x = lerp(G.cam.x, tx, Math.min(1, dt * 7));
