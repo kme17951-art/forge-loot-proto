@@ -70,7 +70,8 @@ const defaultSave = () => ({
   arenaWins: 0, essence: 0, recruits: 0,
   tickets: 0, buffs: { atk: 0, hp: 0, spd: 0, crit: 0 }, autoReward: false, tacticalCount: 0,
   autoEquip: true, autoDeploy: true, autoUlt: true, newChars: {}, stars: {}, blessing: 0, seenChars: {}, summons: 0,
-  shards: 0, training: { atk: 0, hp: 0, crit: 0, drop: 0 }, sigSeen: {}, rows: {}
+  shards: 0, training: { atk: 0, hp: 0, crit: 0, drop: 0 }, sigSeen: {}, rows: {},
+  prepTimer: true, cells: {}
 });
 let SAVE = defaultSave();
 function loadSave() {
@@ -100,6 +101,8 @@ function loadSave() {
       SAVE.training = Object.assign({ atk: 0, hp: 0, crit: 0, drop: 0 }, SAVE.training);
       if (!SAVE.sigSeen || typeof SAVE.sigSeen !== 'object') SAVE.sigSeen = {};
       if (!SAVE.rows || typeof SAVE.rows !== 'object') SAVE.rows = {};
+      if (SAVE.prepTimer == null) SAVE.prepTimer = true;
+      if (!SAVE.cells || typeof SAVE.cells !== 'object') SAVE.cells = {};
       // 이미 보유 중인 캐릭터는 도감 해금 상태로
       for (const id in SAVE.roster) if (CH_BY_ID[id]) SAVE.seenChars[id] = 1;
       // 구버전 저장 마이그레이션: 단일 무기 슬롯(SAVE.equip[cid] = uid) → { weapon: uid }
@@ -141,7 +144,8 @@ const G = {
   hitstop: 0, ultBanner: null, ultQueue: [], dim: 0, whiteFlash: 0,
   rewardQueue: [], clearPopup: null, tactical: null, rewardFlash: 0,
   loot: [], zoomPulse: 0, zoom: 1,
-  dungeonRun: null, dungeonResult: null, replay: false, farmSel: null
+  dungeonRun: null, dungeonResult: null, replay: false, farmSel: null,
+  prepDrag: null, prepSel: null
 };
 function msg(text, col, sub) { G.msg = { text, col: col || '#ffd76a', sub: sub || '' }; G.msgT = 2.8; if (typeof UI !== 'undefined' && UI) UI.modalMsg = { text, col: col || '#ffd76a', sub: sub || '', t: 2.6 }; }
 
@@ -174,6 +178,7 @@ cv.addEventListener('pointerdown', e => {
 cv.addEventListener('pointermove', e => {
   const p = toLogical(e.clientX, e.clientY);
   IN.x = p.x; IN.y = p.y;
+  if (IN.down && typeof prepPointerMove === 'function') prepPointerMove(p);   // 준비 단계 드래그
   // 캐릭터 상세창 스크롤: 내용 영역을 위아래로 드래그(터치 포함)
   if (IN.down && !IN.downOnHot && isScrollOverlay()) {
     if (Math.abs(p.y - IN.dragY) > 2.5) {
@@ -185,8 +190,11 @@ cv.addEventListener('pointermove', e => {
   IN.hover = b ? b.id : null;
   if (b && b.id === 'charSlot') IN.hoverChar = b.data;
 });
-cv.addEventListener('pointerup', e => { IN.down = false; IN.downOnHot = false; });
-cv.addEventListener('pointercancel', e => { IN.down = false; IN.downOnHot = false; });
+cv.addEventListener('pointerup', e => { IN.down = false; IN.downOnHot = false; if (typeof prepPointerUp === 'function') prepPointerUp(toLogical(e.clientX, e.clientY), false); });
+cv.addEventListener('pointercancel', e => { IN.down = false; IN.downOnHot = false; if (typeof prepPointerUp === 'function') prepPointerUp(toLogical(e.clientX, e.clientY), true); });
+// 캔버스 밖에서 버튼을 놓아도 준비 단계 드래그가 끊기지 않게
+window.addEventListener('pointerup', e => { if (IN.down || G.prepDrag) { IN.down = false; if (G.prepDrag && typeof prepPointerUp === 'function') prepPointerUp({ x: -9999, y: -9999 }, true); } });
+window.addEventListener('pointercancel', () => { if (IN.down || G.prepDrag) { IN.down = false; if (G.prepDrag && typeof prepPointerUp === 'function') prepPointerUp({ x: -9999, y: -9999 }, true); } });
 cv.addEventListener('wheel', e => {
   if (isScrollOverlay()) {
     e.preventDefault();
@@ -735,6 +743,7 @@ function makeAllyUnit(charId, slotIndex, syn, ghost) {
     atkCd: rand(0, 0.5), speed,
     row: c.row, ranged: c.range > 40,
     hitFlash: 0, dead: false, deadT: 0, dir: 1, t: rand(0, 3), bob: rand(0, 6),
+    cell: ghost ? null : allyCellOf(charId), walk: 0,
     slowT: 0, stunT: 0, castT: 0, atkAnim: 0, hurtT: 0,
     mana: rand(0, 34), manaMax: 100, manaRate: rand(0.86, 1.14) * (1 + eb.mana), skillCd: rand(1.0, 2.4), passiveT: rand(0.5, 2.5), hasteT: 0, guardT: 0, atkUpT: 0,
     crit, dmgTakenMul, lifesteal, dropBonus: (eb.drop || 0) + tb.drop + cb.drop, sigTag: eb.sig,
@@ -771,9 +780,10 @@ function startBattle(mode, opts) {
   const syn = synergyBonus(SAVE.team.filter(id => CH_BY_ID[id]));
   const b = {
     mode, t: 0, over: false, result: null, units: [], projectiles: [], fx: [], texts: [], gained: 0, itemsGained: 0,
-    stage: G.stage, syn, info: null, spawnT: 0, wave: 0, introT: 0, vsName: ''
+    stage: G.stage, syn, info: null, spawnT: 0, wave: 0, introT: 0, vsName: '', phase: 'battle', prepT: 0
   };
   G.battle = b;
+  G.prepDrag = null; G.prepSel = null;
   const field = LAYOUT.field;
   if (mode === 'dungeon') {
     return startDungeon(opts.type || 'goblin');
@@ -820,8 +830,11 @@ function startBattle(mode, opts) {
       }
     });
   }
-  b.introT = 1.1;
+  // 준비(prep) 단계: 스테이지·투기장은 전투 전 셀 배치 + 카운트다운 (타이머 OFF면 즉시 전투 시작)
+  const wantPrep = (mode === 'stage' || mode === 'arena') && !opts.noPrep && SAVE.prepTimer !== false;
   layoutUnits();
+  if (wantPrep) { b.phase = 'prep'; b.prepT = PREP_TIME; b.introT = 0; applyCellsToBattle(); }
+  else { b.phase = 'battle'; b.prepT = 0; b.introT = opts.instant ? 0.35 : 0.6; }
   return b;
 }
 /* ═════════ 특수 파밍 던전 3종 ═════════ */
@@ -831,10 +844,11 @@ function startDungeon(type) {
   const best = Math.max(1, SAVE.best || 1);
   const b = {
     mode: 'dungeon', t: 0, over: false, result: null, units: [], projectiles: [], fx: [], texts: [], gained: 0, itemsGained: 0,
-    stage: best, syn, info: null, spawnT: 0, wave: 0, introT: 1.1, vsName: def.name,
+    stage: best, syn, info: null, spawnT: 0, wave: 0, introT: 1.1, vsName: def.name, phase: 'battle', prepT: 0,
     dungeon: { type, def, time: def.time, kills: 0, wave: 0, waves: def.waves, spawnT: 0.8, tier: best, clearT: null }
   };
   G.battle = b; G.mode = 'dungeon'; G.dungeonRun = type; G.dungeonResult = null;
+  G.prepDrag = null; G.prepSel = null;
   const field = LAYOUT.field;
   const team = SAVE.team.filter(id => CH_BY_ID[id]).slice(0, 8);
   team.forEach((id, i) => { const u = makeAllyUnit(id, i, syn); if (u) { b.units.push(u); placeUnit(u, i, field); } });
@@ -892,8 +906,116 @@ function slotPos(side, slotIndex, field, isBoss, rowKey) {
   else { fx += (rowIdx - 1.5) * 0.012 * (depth + 1); fy = (LAYOUT.rowYs || [0.2, 0.4, 0.6, 0.81])[rowIdx]; }
   return { x: field.x + field.w * fx, y: field.y + field.h * fy };
 }
+
+/* ═════════ 롤체식 셀 격자 배치 · 준비 타이머 ═════════ */
+const PREP_TIME = 10;
+const GRID_COLS = 4, GRID_ROWS = 4;
+/* 아군 진영(전장 왼쪽 절반)의 4행×4열 셀 격자 기하 */
+function prepGrid(field) {
+  const f = field || LAYOUT.field;
+  const g = { x: f.x + f.w * 0.015, y: f.y + f.h * 0.045, w: f.w * 0.468, h: f.h * 0.84, cols: GRID_COLS, rows: GRID_ROWS };
+  g.cw = g.w / g.cols; g.ch = g.h / g.rows;
+  return g;
+}
+/* 셀 (r,c) → 유닛 발 기준 좌표 (r=0 위쪽 후방, c=3 중앙에 가장 가까운 전방 열) */
+function cellBasePos(r, c, field) {
+  const g = prepGrid(field);
+  return { x: g.x + (c + 0.5) * g.cw, y: g.y + (r + 0.5) * g.ch + g.ch * 0.14 };
+}
+function cellAtPoint(p) {
+  const g = prepGrid();
+  if (p.x < g.x || p.x > g.x + g.w || p.y < g.y || p.y > g.y + g.h) return null;
+  return { r: clamp(Math.floor((p.y - g.y) / g.ch), 0, g.rows - 1), c: clamp(Math.floor((p.x - g.x) / g.cw), 0, g.cols - 1) };
+}
+function defaultCellCol(charId) {
+  const rk = rowOf(charId);
+  if (rk === 'front') return GRID_COLS - 1;       // 전열 = 중앙에 가장 가까운 열
+  if (rk === 'mid') return GRID_COLS - 2;
+  return 1;                                        // 후열 = 뒤쪽 열 (0열은 번호 여유칸)
+}
+/* 현재 출전 팀의 셀 배치 확정: 저장된 좌표(유효·중복 없음) 우선, 없으면 진형에 맞는 기본 칸 → 저장 */
+function resolveTeamCells(team, persist) {
+  const ids = (team || SAVE.team).filter(id => CH_BY_ID[id]).slice(0, 8);
+  const out = {}, used = {};
+  if (!SAVE.cells || typeof SAVE.cells !== 'object') SAVE.cells = {};
+  for (const id of ids) {
+    const c = SAVE.cells[id];
+    if (c && (c.r | 0) >= 0 && (c.r | 0) < GRID_ROWS && (c.c | 0) >= 0 && (c.c | 0) < GRID_COLS) {
+      const k = (c.r | 0) + ',' + (c.c | 0);
+      if (!used[k]) { used[k] = id; out[id] = { r: c.r | 0, c: c.c | 0 }; }
+    }
+  }
+  for (const id of ids) {
+    if (out[id]) continue;
+    const pref = defaultCellCol(id);
+    const colsOrder = [pref, pref - 1, pref + 1, GRID_COLS - 1, GRID_COLS - 2, 0, 1, 2, 3].filter((v, i, a) => v >= 0 && v < GRID_COLS && a.indexOf(v) === i);
+    let placed = null;
+    for (const cv of colsOrder) {
+      for (let rv = 0; rv < GRID_ROWS && !placed; rv++) if (!used[rv + ',' + cv]) placed = { r: rv, c: cv };
+      if (placed) break;
+    }
+    if (!placed) placed = { r: 0, c: 0 };
+    used[placed.r + ',' + placed.c] = id; out[id] = placed;
+  }
+  if (persist !== false) {
+    let dirty = false;
+    for (const id of ids) {
+      const o = SAVE.cells[id];
+      if (!o || (o.r | 0) !== out[id].r || (o.c | 0) !== out[id].c) { SAVE.cells[id] = { r: out[id].r, c: out[id].c }; dirty = true; }
+    }
+    if (dirty) writeSave();
+  }
+  return out;
+}
+function allyCellOf(charId) {
+  const m = resolveTeamCells(SAVE.team);
+  return m[charId] || { r: 0, c: 0 };
+}
+function cellOccupant(cells, r, c, exceptId) {
+  for (const id in cells) if (id !== exceptId && cells[id].r === r && cells[id].c === c) return id;
+  return null;
+}
+/* 셀 배치 변경: 빈 칸이면 이동, 다른 영웅이 있으면 자리 교환 → 저장 + 전장(준비 단계) 즉시 반영 */
+function setAllyCell(charId, r, c) {
+  if (r < 0 || r >= GRID_ROWS || c < 0 || c >= GRID_COLS) return false;
+  const cells = resolveTeamCells(SAVE.team);
+  const cur = cells[charId];
+  if (!cur || (cur.r === r && cur.c === c)) return false;
+  const occ = cellOccupant(cells, r, c, charId);
+  SAVE.cells[charId] = { r, c };
+  if (occ) SAVE.cells[occ] = { r: cur.r, c: cur.c };
+  writeSave();
+  applyCellsToBattle();
+  return true;
+}
+function applyCellsToBattle() {
+  const b = G.battle; if (!b) return;
+  const field = LAYOUT.field, cells = resolveTeamCells(SAVE.team);
+  for (const u of b.units) {
+    if (u.side !== 'ally' || !u.charId || u.isBoss) continue;
+    const c = cells[u.charId]; if (!c) continue;
+    u.cell = { r: c.r, c: c.c };
+    const p = cellBasePos(c.r, c.c, field);
+    u.homeX = p.x; u.homeY = p.y;
+    if (b.phase === 'prep') { u.x = p.x; u.y = p.y; }
+  }
+}
+/* 유닛의 진영 시작 위치: 아군은 배치된 셀, 그 외(적·보스·소환체)는 기존 진형 슬롯 */
+function unitHomePos(u, field) {
+  if (u.side === 'ally' && u.cell && !u.isBoss) return cellBasePos(u.cell.r, u.cell.c, field);
+  return slotPos(u.side, u.slot, field, u.isBoss, u.rowKey);
+}
+function beginBattlePhase(b) {
+  if (!b || b.phase !== 'prep') return;
+  b.phase = 'battle'; b.prepT = 0; b.introT = 0.5;
+  G.prepDrag = null; G.prepSel = null;
+}
+function startPrepNow() {
+  const b = G.battle;
+  if (b && b.phase === 'prep') beginBattlePhase(b);
+}
 function placeUnit(u, slotIndex, field, isBoss) {
-  const p = slotPos(u.side, slotIndex, field, isBoss, u.rowKey);
+  const p = unitHomePos(u, field);
   u.x = p.x; u.y = p.y;
   u.homeX = p.x; u.homeY = p.y;
 }
@@ -901,7 +1023,7 @@ function layoutUnits() {
   if (!G.battle) return;
   const field = LAYOUT.field;
   for (const u of G.battle.units) {
-    const p = slotPos(u.side, u.slot, field, u.isBoss, u.rowKey);
+    const p = unitHomePos(u, field);
     if (u.dead) { u.x = p.x; u.y = p.y; continue; }
     if (u.homeX == null) { u.x = p.x; u.y = p.y; }
     u.homeX = p.x; u.homeY = p.y;
@@ -911,7 +1033,7 @@ function rescaleBattle() {
   if (!G.battle) return;
   const field = LAYOUT.field;
   for (const u of G.battle.units) {
-    const p = slotPos(u.side, u.slot, field, u.isBoss, u.rowKey);
+    const p = unitHomePos(u, field);
     if (u.homeX == null) { u.x = p.x; u.y = p.y; }
     else {
       const dx = u.x - u.homeX, dy = u.y - u.homeY;
@@ -994,8 +1116,15 @@ function summonUnit(b, side, key, x, y, atk, hp, dur) {
 function updateBattle(dt) {
   const b = G.battle;
   if (!b) return;
+  if (b.phase === 'prep') {
+    // 준비 단계: 전투 시간·스킬은 흐르지 않고 유닛은 호흡/대기 애니메이션만 재생
+    b.prepT = Math.max(0, b.prepT - dt);
+    for (const u of b.units) { if (u.dead) continue; u.t += dt; u.bob += dt * 4; }
+    if (b.prepT <= 0) beginBattlePhase(b);
+    return;
+  }
   b.t += dt;
-  if (b.introT > 0) { b.introT -= dt; return; }
+  if (b.introT > 0) { b.introT -= dt; for (const u of b.units) { if (u.dead) continue; u.t += dt; u.bob += dt * 4; } return; }
   const MANA_RATE = 5.2;
   // 유닛
   for (const u of b.units) {

@@ -57,6 +57,43 @@ function drawStanding(charId, cx, cy, w, h, opt) {
 }
 function standingReady(id) { const im = standingImg(id); return !!(im && im.complete && im.naturalWidth); }
 
+/* ═════════ 프레임 애니메이션 이미지 (assets/anim/{id}_{walk|atk}.webp) ═════════
+   대표 핵심 영웅의 걷기(발걸음)·공격(무기 휘두르기·악기 튕기기·활 당기기·시전) 포즈 프레임 — 없으면 스탠딩 폴백 */
+const ANIM = { img: {} };
+/* 걷기·공격 프레임 이미지가 생성된 대표 핵심 영웅 10종 (없는 영웅은 스탠딩 + 절차적 모션 폴백) */
+const ANIM_SET = { wanderer: 1, bard: 1, moonElf: 1, pyromancer: 1, guardian: 1, saintess: 1, catRogue: 1, dragonKnight: 1, smith: 1, paladin: 1 };
+function animImg(id, kind) {
+  if (!ANIM_SET[id]) return null;                       // 없는 파일을 요청해 404 콘솔 오류를 내지 않는다
+  const key = id + '_' + kind;
+  let im = ANIM.img[key];
+  if (!im) {
+    if (typeof Image === 'undefined') return null;
+    im = new Image();
+    im.src = 'assets/anim/' + key + '.webp';
+    ANIM.img[key] = im;
+  }
+  return im;
+}
+function animReady(id, kind) { const im = animImg(id, kind); return imgReady(im); }
+function imgReady(im) { return !!(im && im.complete && im.naturalWidth); }
+function allyAnimFrames(id) { return { idle: standingImg(id), walk: animImg(id, 'walk'), atk: animImg(id, 'atk') }; }
+/* 상태별 프레임 선택: 공격 중 실제 공격 포즈 프레임 · 이동 중 걷기(발걸음) 프레임 교차 · 평시 숨쉬기 스탠딩 */
+function unitAnimFrame(frames, u, ap) {
+  const atk = imgReady(frames.atk) ? frames.atk : null;
+  const walk = imgReady(frames.walk) ? frames.walk : null;
+  if (ap.atkP != null && atk) {
+    const p = ap.atkP;
+    if (u.ranged) return p < 0.8 ? { src: atk, mode: 'atk' } : { src: frames.idle, mode: 'wind' };
+    return (p >= 0.2 && p < 0.95) ? { src: atk, mode: 'atk' } : { src: frames.idle, mode: 'wind' };
+  }
+  if (u.castT > 0 && atk) return { src: atk, mode: 'cast' };
+  if (ap.anim === 'move' && walk) {
+    const step = Math.sin((u.walk || 0) * 2.4 + (u.bob || 0));
+    return step > -0.15 ? { src: walk, mode: 'walk' } : { src: frames.idle, mode: 'step' };
+  }
+  return { src: frames.idle, mode: 'idle' };
+}
+
 /* ═════════ 고화질 SD 전장 스프라이트: standings(아군)·enemies(적) webp + 2D 액션 모션 ═════════ */
 const ENEMY_IMG = {};
 function enemyImg(kind) {
@@ -184,13 +221,18 @@ function drawHDBattleSprite(src, o) {
   const t = o.t || 0, seed = o.seed || 0;
   const flip = o.flip ? -1 : 1;
   const moving = o.anim === 'move';
+  const mode = o.mode || 'idle';
+  const stepPose = mode === 'walk' || mode === 'step';
   const br = Math.sin(t * 3.3 + seed);                         // 숨쉬기
-  let sx = 1 - 0.02 * br, sy = 1 + 0.032 * br;                 // squash & stretch
+  let sx = 1 - 0.022 * br, sy = 1 + 0.036 * br;                // squash & stretch
   let ox = 0, oy = 0, rot = 0;
   if (moving) {
-    const hop = Math.abs(Math.sin(t * 9 + seed));
-    oy = -hop * 2.2; rot = 0.13 + 0.02 * Math.sin(t * 9 + seed);  // 전방 기울임 + 바운스
-    sy *= 1 + 0.03 * hop; sx *= 1 - 0.02 * hop;
+    // 걷기 프레임 교차(발걸음): 좌우 발을 번갈아 내딛는 2프레임 스텝 사이클
+    const st = Math.sin(t * 8.4 + seed);
+    const hop = Math.abs(st);
+    oy = -hop * (stepPose ? 2.6 : 2.2); rot = 0.10 + 0.055 * st;   // 전방 기울임 + 교차 바운스
+    ox = st * 1.1;
+    sy *= 1 + 0.032 * hop; sx *= 1 - 0.02 * hop;
   }
   if (o.atkP != null) {
     const p = Math.max(0, Math.min(1, o.atkP));
@@ -235,7 +277,14 @@ function drawHDBattleSprite(src, o) {
   ctx.scale(flip, 1);
   ctx.scale(sx, sy);
   if (o.alpha != null) ctx.globalAlpha = Math.min(1, (ctx.globalAlpha == null ? 1 : ctx.globalAlpha) * o.alpha);
-  ctx.drawImage(src, -dw / 2, -dh, dw, dh);
+  // 숨쉬기: 하체는 고정, 상체·머리·망토(위쪽 56%)는 미세하게 부풀며 들썩이는 분리 펄스
+  const br2 = Math.sin(t * 2.9 + seed);
+  const brAmt = (o.breath == null ? 1 : o.breath) * (mode === 'idle' || mode === 'wind' ? 1 : 0.45);
+  const lift = (0.3 + 0.42 * (0.5 + 0.5 * br2)) * brAmt;         // 0.3 ~ 0.72px 상하 분리
+  const ws = 1 + 0.014 * br2 * brAmt;
+  const topF = 0.56, ov = 0.08;
+  ctx.drawImage(src, 0, sh * (topF - ov), sw, sh * (1 - topF + ov), -dw / 2, -dh * (1 - topF + ov), dw, dh * (1 - topF + ov));
+  ctx.drawImage(src, 0, 0, sw, sh * topF, -dw / 2 * ws, -dh - lift, dw * ws, dh * topF);
   // 피격 시 흔색 플래시 / 붉은 피격 틴트
   const flash = o.flash || 0, hurt = o.hurt || 0;
   if (flash > 0.03 && o.overKey) {
@@ -298,19 +347,29 @@ function battleAnimParams(u) {
     anim: u.state === 'move' ? 'move' : 'idle'
   };
 }
-/* 아군: assets/standings/{id}.webp HD SD 스탠딩 + 전장 모션 (로드 전에는 도트 폴백) */
+/* 아군 전장 스프라이트 높이: 세로 모바일 준비 단계에서는 셀(4×4)에 들어가도록 살짝 축소 */
+function allySpriteH(u) {
+  const base = u.asc ? 50 : (u.summon ? 30 : 46);
+  if (LAYOUT.portrait && G.battle && G.battle.phase === 'prep') return Math.round(base * 0.72);
+  return base;
+}
+/* 아군: assets/standings/{id}.webp HD SD 스탠딩 + 걷기/공격 프레임(assets/anim) + 전장 모션 (로드 전에는 도트 폴백) */
 function drawBattleAllyUnit(u) {
   const c = CH_BY_ID[u.charId]; if (!c) return;
   const asc = !!u.asc;
   const aura = (asc && c.hidden) ? (c.hidden.aura || '#ffd76a') : null;
   const ring = (c.ult && c.ult.col) || (c.art && c.art.c3) || '#ffd76a';
   const ap = battleAnimParams(u);
-  const im = standingImg(u.charId);
-  const ok = standingReady(u.charId) && drawHDBattleSprite(im, {
-    x: u.x, y: u.y + 5, h: asc ? 50 : (u.summon ? 30 : 46),
+  // 준비 단계에서 드래그 중인 유닛은 원래 칸에는 그리지 않고 고스트로 그린다
+  if (G.battle && G.battle.phase === 'prep' && G.prepDrag && G.prepDrag.charId === u.charId && G.prepDrag.moved) return;
+  const fr = allyAnimFrames(u.charId);
+  const chosen = unitAnimFrame(fr, u, ap);
+  const ok = imgReady(fr.idle) && drawHDBattleSprite(chosen.src, {
+    x: u.x, y: u.y + 5, h: allySpriteH(u),
     flip: (u.dir || 1) < 0, t: u.t, seed: u.bob, anim: ap.anim, atkP: ap.atkP,
-    cast: u.castT > 0, flash: ap.flash, hurt: ap.hurt, ranged: !!u.ranged,
-    ring, aura, overKey: 'stand:' + u.charId, ringScale: 1
+    cast: u.castT > 0, flash: ap.flash, hurt: ap.hurt, ranged: !!u.ranged, mode: chosen.mode,
+    ring, aura, overKey: 'stand:' + u.charId, ringScale: 1,
+    breath: (G.battle && G.battle.phase === 'prep') ? 1.5 : 1
   });
   if (!ok) {
     ART.drawFighter(ctx, c, {
@@ -329,10 +388,12 @@ function drawBattleEnemyUnit(u) {
   if (CH_BY_ID[cid]) {
     const cd = CH_BY_ID[cid];
     const ring = (cd.ult && cd.ult.col) || (cd.art && cd.art.c3) || '#ff6a5a';
-    const ok = standingReady(cid) && drawHDBattleSprite(standingImg(cid), {
+    const fr = allyAnimFrames(cid);
+    const chosen = unitAnimFrame(fr, u, ap);
+    const ok = imgReady(fr.idle) && drawHDBattleSprite(chosen.src, {
       x: u.x, y: u.y + 5, h: asc ? 50 : 46, flip: (u.dir || -1) < 0, t: u.t, seed: u.bob,
       anim: ap.anim, atkP: ap.atkP, cast: u.castT > 0, flash: ap.flash, hurt: ap.hurt,
-      ranged: !!u.ranged, ring, overKey: 'stand:' + cid, ringScale: 1
+      ranged: !!u.ranged, ring, overKey: 'stand:' + cid, ringScale: 1, mode: chosen.mode
     });
     if (!ok) {
       ART.drawEnemy(ctx, key, {
@@ -656,6 +717,8 @@ function drawUnit(u) {
   if (u.side === 'ally' && u.charId && CH_BY_ID[u.charId]) drawBattleAllyUnit(u);
   else drawBattleEnemyUnit(u);
   ctx.restore();
+  // 준비 단계에서는 체력바 없이 깔끔한 셀 배치 화면만 (전투 시작과 동시에 표시)
+  if (G.battle && G.battle.phase === 'prep' && !u.dead) return;
   // 상태 아이콘 (기절)
   if (u.stunT > 0 && !u.dead) {
     ctx.globalAlpha = 0.85;
@@ -1628,12 +1691,13 @@ function drawBench() {
     }
     let x = b.x + 4;
     const y = b.y + b.h - btnH;
-    const w5 = (b.w - 8 - 8) / 5;
-    btn('autoEquip', x, y, w5, btnH - 1, '자동장착 ' + (SAVE.autoEquip ? 'ON' : 'OFF'), { size: 3.5, bg: SAVE.autoEquip ? '#1e3020' : '#241d36', border: SAVE.autoEquip ? '#5fbf6a' : '#4a4460', col: SAVE.autoEquip ? '#c8ffc8' : '#a89cc8' }); x += w5 + 2;
-    btn('autoDeploy', x, y, w5, btnH - 1, '자동편성 ' + (SAVE.autoDeploy ? 'ON' : 'OFF'), { size: 3.5, bg: SAVE.autoDeploy ? '#1e3020' : '#241d36', border: SAVE.autoDeploy ? '#5fbf6a' : '#4a4460', col: SAVE.autoDeploy ? '#c8ffc8' : '#a89cc8' }); x += w5 + 2;
-    btn('summon', x, y, w5, btnH - 1, '소환', { size: 4.4, bg: '#3a2050', border: '#b26bf0', col: '#f0e0ff' }); x += w5 + 2;
-    btn('trainingOpen', x, y, w5, btnH - 1, '훈련소', { size: 4.0, bg: '#12303a', border: '#5fd0d0', col: '#c8f8ff' }); x += w5 + 2;
-    btn('audioPanel', x, y, w5, btnH - 1, '소리 ' + Math.round(SFX.volume * 100) + '%', { size: 3.5 });
+    const w6 = (b.w - 8 - 10) / 6;
+    btn('autoEquip', x, y, w6, btnH - 1, '자동장착 ' + (SAVE.autoEquip ? 'ON' : 'OFF'), { size: 3.2, bg: SAVE.autoEquip ? '#1e3020' : '#241d36', border: SAVE.autoEquip ? '#5fbf6a' : '#4a4460', col: SAVE.autoEquip ? '#c8ffc8' : '#a89cc8' }); x += w6 + 2;
+    btn('autoDeploy', x, y, w6, btnH - 1, '자동편성 ' + (SAVE.autoDeploy ? 'ON' : 'OFF'), { size: 3.2, bg: SAVE.autoDeploy ? '#1e3020' : '#241d36', border: SAVE.autoDeploy ? '#5fbf6a' : '#4a4460', col: SAVE.autoDeploy ? '#c8ffc8' : '#a89cc8' }); x += w6 + 2;
+    btn('prepTimer', x, y, w6, btnH - 1, '타이머 ' + (SAVE.prepTimer !== false ? 'ON' : 'OFF'), { size: 3.2, bg: SAVE.prepTimer !== false ? '#152a36' : '#241d36', border: SAVE.prepTimer !== false ? '#5fd0d0' : '#4a4460', col: SAVE.prepTimer !== false ? '#c8f8ff' : '#a89cc8' }); x += w6 + 2;
+    btn('summon', x, y, w6, btnH - 1, '소환', { size: 4.0, bg: '#3a2050', border: '#b26bf0', col: '#f0e0ff' }); x += w6 + 2;
+    btn('trainingOpen', x, y, w6, btnH - 1, '훈련소', { size: 3.6, bg: '#12303a', border: '#5fd0d0', col: '#c8f8ff' }); x += w6 + 2;
+    btn('audioPanel', x, y, w6, btnH - 1, '소리 ' + Math.round(SFX.volume * 100) + '%', { size: 3.2 });
   } else {
     // ── 가로: 하단 슬림 바 — 슬롯 8개 + 버튼/토글 ──
     const rightW = 176;
@@ -1654,10 +1718,11 @@ function drawBench() {
     btn('speed', x, y, w4b, bh, 'x' + G.speed, { size: 5.2, bg: '#2a2240' }); x += w4b + 2;
     btn('autoRewardFree', x, y, w4b, bh, '가방 ' + SAVE.inv.length, { size: 4.2 });
     x = b.x + b.w - rightW; y += bh + 2;
-    const w3 = (rightW - 4) / 3;
-    btn('autoEquip', x, y, w3, bh, '자동장착 ' + (SAVE.autoEquip ? 'ON' : 'OFF'), { size: 3.9, bg: SAVE.autoEquip ? '#1e3020' : '#241d36', border: SAVE.autoEquip ? '#5fbf6a' : '#4a4460', col: SAVE.autoEquip ? '#c8ffc8' : '#a89cc8' }); x += w3 + 2;
-    btn('autoDeploy', x, y, w3, bh, '자동편성 ' + (SAVE.autoDeploy ? 'ON' : 'OFF'), { size: 3.9, bg: SAVE.autoDeploy ? '#1e3020' : '#241d36', border: SAVE.autoDeploy ? '#5fbf6a' : '#4a4460', col: SAVE.autoDeploy ? '#c8ffc8' : '#a89cc8' }); x += w3 + 2;
-    btn('autoUlt', x, y, w3, bh, '자동궁 ' + (SAVE.autoUlt ? 'ON' : 'OFF'), { size: 3.9, bg: SAVE.autoUlt ? '#3a2a12' : '#241d36', border: SAVE.autoUlt ? '#ffb84a' : '#4a4460', col: SAVE.autoUlt ? '#ffe9a0' : '#a89cc8' });
+    const w4t = (rightW - 6) / 4;
+    btn('autoEquip', x, y, w4t, bh, '자동장착 ' + (SAVE.autoEquip ? 'ON' : 'OFF'), { size: 3.3, bg: SAVE.autoEquip ? '#1e3020' : '#241d36', border: SAVE.autoEquip ? '#5fbf6a' : '#4a4460', col: SAVE.autoEquip ? '#c8ffc8' : '#a89cc8' }); x += w4t + 2;
+    btn('autoDeploy', x, y, w4t, bh, '자동편성 ' + (SAVE.autoDeploy ? 'ON' : 'OFF'), { size: 3.3, bg: SAVE.autoDeploy ? '#1e3020' : '#241d36', border: SAVE.autoDeploy ? '#5fbf6a' : '#4a4460', col: SAVE.autoDeploy ? '#c8ffc8' : '#a89cc8' }); x += w4t + 2;
+    btn('autoUlt', x, y, w4t, bh, '자동궁 ' + (SAVE.autoUlt ? 'ON' : 'OFF'), { size: 3.3, bg: SAVE.autoUlt ? '#3a2a12' : '#241d36', border: SAVE.autoUlt ? '#ffb84a' : '#4a4460', col: SAVE.autoUlt ? '#ffe9a0' : '#a89cc8' }); x += w4t + 2;
+    btn('prepTimer', x, y, w4t, bh, '타이머 ' + (SAVE.prepTimer !== false ? 'ON' : 'OFF'), { size: 3.3, bg: SAVE.prepTimer !== false ? '#152a36' : '#241d36', border: SAVE.prepTimer !== false ? '#5fd0d0' : '#4a4460', col: SAVE.prepTimer !== false ? '#c8f8ff' : '#a89cc8' });
   }
 }
 function drawBenchSlot(i, id, cx, cy, cw, chh) {
@@ -2996,19 +3061,110 @@ function drawDungeonResult() {
   btn('dgLeave', px + 10 + (pw - 20) / 2, by, (pw - 20) / 2, 15, '전장으로', { size: narrow ? 5.4 : 6 });
 }
 
+/* ═════════ 준비 단계: 롤체식 셀 격자 · 배치 · 카운트다운 ═════════ */
+function rrPath(x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+function drawPrepGrid(b) {
+  const g = prepGrid(LAYOUT.field);
+  const cells = resolveTeamCells(SAVE.team, false);
+  const drag = G.prepDrag;
+  const activeId = (drag && drag.charId) || G.prepSel;
+  const activeCell = activeId && cells[activeId] ? cells[activeId] : null;
+  const hovCell = drag ? drag.over : (G.prepSel ? cellAtPoint({ x: IN.x, y: IN.y }) : null);
+  // 아군 진영 은은한 발광 배경
+  ctx.save();
+  const zg = ctx.createLinearGradient(g.x, 0, g.x + g.w, 0);
+  zg.addColorStop(0, 'rgba(84,150,255,0.045)'); zg.addColorStop(1, 'rgba(120,190,255,0.12)');
+  ctx.fillStyle = zg; ctx.fillRect(g.x, g.y, g.w, g.h);
+  ctx.restore();
+  for (let r = 0; r < g.rows; r++) {
+    for (let c = 0; c < g.cols; c++) {
+      const x = g.x + c * g.cw + 1.4, y = g.y + r * g.ch + 1.4, w = g.cw - 2.8, h = g.ch - 2.8;
+      const occ = cellOccupant(cells, r, c, null);
+      const isSel = activeCell && activeCell.r === r && activeCell.c === c;
+      const isHov = hovCell && hovCell.r === r && hovCell.c === c;
+      ctx.save();
+      rrPath(x, y, w, h, Math.min(4.5, g.cw * 0.14));
+      ctx.fillStyle = (r + c) % 2 ? 'rgba(110,165,255,0.075)' : 'rgba(110,165,255,0.042)';
+      ctx.fill();
+      if (isHov) { ctx.fillStyle = 'rgba(130,220,255,0.22)'; ctx.fill(); }
+      if (isSel) { const pu = 0.55 + 0.45 * Math.sin(G.t * 7); ctx.fillStyle = hexA('#ffd76a', 0.10 + 0.08 * pu); ctx.fill(); }
+      ctx.lineWidth = isSel ? 1.3 : (isHov ? 1.1 : 0.75);
+      ctx.strokeStyle = isSel ? hexA('#ffe27a', 0.7 + 0.3 * Math.sin(G.t * 7)) : (isHov ? '#aef0ff' : (occ ? 'rgba(165,215,255,0.44)' : 'rgba(150,200,255,0.24)'));
+      ctx.stroke();
+      ctx.restore();
+      // 점유 칸 발밑 앵커 도트
+      if (occ) {
+        ctx.fillStyle = isSel ? '#ffe27a' : 'rgba(190,230,255,0.75)';
+        ctx.beginPath(); ctx.arc(x + w / 2, y + h - 4, 1.1, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+  }
+}
+function drawPrepDragGhost(b) {
+  const d = G.prepDrag;
+  if (!d || !d.moved) return;
+  const u = b.units.find(x => x.side === 'ally' && x.charId === d.charId);
+  if (!u) return;
+  const c = CH_BY_ID[d.charId]; if (!c) return;
+  const fr = allyAnimFrames(d.charId);
+  if (!imgReady(fr.idle)) return;
+  const ring = (c.ult && c.ult.col) || (c.art && c.art.c3) || '#ffd76a';
+  ctx.save(); ctx.globalAlpha = 0.95;
+  drawHDBattleSprite(fr.idle, {
+    x: d.x, y: d.y + 6, h: allySpriteH(u), flip: (u.dir || 1) < 0, t: u.t, seed: u.bob, anim: 'idle', atkP: null,
+    cast: false, flash: 0, hurt: 0, ranged: !!u.ranged, ring, overKey: 'stand:' + d.charId, ringScale: 1, mode: 'idle', breath: 0.4
+  });
+  ctx.restore();
+}
+function drawPrepUI(b) {
+  const f = LAYOUT.field;
+  const narrow = f.w < 260;
+  const pw = Math.min(252, f.w - 8), ph = 24;
+  const px = f.x + (f.w - pw) / 2, py = f.y + f.h - ph - 2;
+  panel(px, py, pw, ph, { bg: 'rgba(9,13,25,0.94)', border: '#3f7fa8' });
+  const sec = Math.max(0, b.prepT);
+  const leftW = narrow ? 54 : 68;
+  txt('준비 ' + sec.toFixed(1) + '초', px + 4, py + 1.2, narrow ? 6.0 : 6.8, sec <= 3 ? '#ffd76a' : '#e8f6ff', 'left', 'bold');
+  // 남은 시간 프로그레스 바
+  const bx = px + 4, by = py + 10.6, bw = leftW - 6;
+  ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillRect(bx, by, bw, 2.6);
+  ctx.fillStyle = sec <= 3 ? '#ffb84a' : '#5fd3ff';
+  ctx.fillRect(bx, by, Math.round(bw * clamp(sec / PREP_TIME, 0, 1)), 2.6);
+  // 수동 시작 + 타이머 ON/OFF
+  const b1w = narrow ? 50 : 60, b2w = narrow ? 56 : 64, gap = 2;
+  const b2x = px + pw - 4 - b2w, b1x = b2x - gap - b1w, byy = py + 2.4, bh = 11.5;
+  btn('prepStart', b1x, byy, b1w, bh, '⚡ 바로 시작', { size: narrow ? 4.4 : 5.0, bg: '#3a2a12', border: '#ffb84a', col: '#ffe9a0' });
+  btn('prepTimer', b2x, byy, b2w, bh, '타이머 ' + (SAVE.prepTimer !== false ? 'ON' : 'OFF'), { size: narrow ? 4.4 : 5.0, bg: '#152a36', border: '#5fd0d0', col: '#c8f8ff' });
+  // 배치 도움말 (패널 아랫줄)
+  txtC('영웅을 드래그하거나 영웅→빈 칸 클릭으로 배치', px + pw / 2, py + ph - 8.2, narrow ? 4.4 : 5.0, 'rgba(190,220,255,0.85)');
+}
+
 /* ═════════ 화면 그리기 ═════════ */
 function drawBattleScene() {
   drawFieldBg();
   const b = G.battle;
   if (!b) return;
+  const prep = b.phase === 'prep';
+  if (prep) drawPrepGrid(b);
   // 유닛 정렬
   const units = b.units.slice().sort((a, c2) => a.y - c2.y);
   for (const u of units) if (!u.dead) drawUnit(u);
   for (const u of units) if (u.dead) drawUnit(u);
+  if (prep) drawPrepDragGhost(b);
   drawProjectiles();
   drawFx();
   drawTexts();
   drawDrops();
+  if (prep) drawPrepUI(b);
   // 인트로
   if (b.introT > 0) {
     const k = 1 - b.introT / 1.1;
@@ -3082,6 +3238,7 @@ function onFieldClick(p) {
   if (isOverlayOpen() || G.modal) return;
   const b = G.battle;
   if (!b) return;
+  if (b.phase === 'prep') { prepPointerDown(p); return; }      // 준비 단계: 드래그/클릭으로 셀 배치
   // 유닛을 누르면 그 캐릭터 상세
   for (const u of b.units) {
     if (u.side !== 'ally' || u.dead || !u.charId) continue;
@@ -3090,6 +3247,76 @@ function onFieldClick(p) {
       return;
     }
   }
+}
+/* ═════════ 준비 단계 배치 입력 (PC 마우스 · 모바일 터치 공통 pointer 이벤트) ═════════ */
+function prepUnitAtPoint(p) {
+  const b = G.battle; if (!b || b.phase !== 'prep') return null;
+  const cell = cellAtPoint(p);
+  if (cell) {
+    const ally = b.units.find(u => u.side === 'ally' && !u.dead && u.charId && u.cell && u.cell.r === cell.r && u.cell.c === cell.c);
+    if (ally) return ally;
+  }
+  // 셀 밖으로 삐져나온 머리/발끝도 잡히게
+  let best = null, bd = 1e9;
+  for (const u of b.units) {
+    if (u.side !== 'ally' || u.dead || !u.charId || !u.cell) continue;
+    const hh = LAYOUT.portrait ? 34 : 46, hw = LAYOUT.portrait ? 14 : 16;
+    if (Math.abs(p.x - u.x) < hw && p.y > u.y - hh && p.y < u.y + 8) {
+      const d = Math.abs(p.x - u.x);
+      if (d < bd) { bd = d; best = u; }
+    }
+  }
+  return best;
+}
+function prepCellLabel(r, c) { return (r + 1) + '행 ' + (c + 1) + '열'; }
+function prepPointerDown(p) {
+  const b = G.battle; if (!b || b.phase !== 'prep') return;
+  const u = prepUnitAtPoint(p);
+  if (u) {
+    G.prepDrag = { charId: u.charId, prevSel: G.prepSel, from: { r: u.cell.r, c: u.cell.c }, x0: p.x, y0: p.y, x: p.x, y: p.y, moved: false, over: null };
+    return;
+  }
+  const cell = cellAtPoint(p);
+  if (cell && G.prepSel) {
+    const sel = G.prepSel, cells = resolveTeamCells(SAVE.team, false);
+    if (cells[sel]) {
+      const occ = cellOccupant(cells, cell.r, cell.c, sel);
+      if (setAllyCell(sel, cell.r, cell.c)) { SFX.tap(); msg(occ ? '자리 교환' : '배치 변경', '#8fe0ff', prepCellLabel(cell.r, cell.c)); }
+      G.prepSel = null;
+    }
+  }
+}
+function prepPointerMove(p) {
+  const b = G.battle, d = G.prepDrag;
+  if (!b || b.phase !== 'prep' || !d || !IN.down) return;
+  d.x = p.x; d.y = p.y;
+  if (!d.moved && Math.hypot(p.x - d.x0, p.y - d.y0) > 4) d.moved = true;
+  d.over = cellAtPoint(p);
+}
+function prepPointerUp(p, cancel) {
+  const b = G.battle, d = G.prepDrag;
+  if (!d) return;
+  G.prepDrag = null;
+  if (!b || b.phase !== 'prep' || cancel) return;
+  if (!d.moved) {
+    // 탭: 이전에 선택된 다른 영웅이 있으면 자리 교환, 없으면 선택 (같은 영웅 다시 탭 = 해제)
+    if (d.prevSel && d.prevSel !== d.charId) {
+      const selId = d.prevSel, cells = resolveTeamCells(SAVE.team, false);
+      const uc = cells[d.charId], sc = cells[selId];
+      if (uc && sc) { setAllyCell(selId, uc.r, uc.c); SFX.tap(); msg('자리 교환', '#8fe0ff', prepCellLabel(uc.r, uc.c)); }
+      G.prepSel = null;
+    } else {
+      G.prepSel = (d.prevSel === d.charId) ? null : d.charId;
+      if (G.prepSel) SFX.tap();
+    }
+    return;
+  }
+  if (d.over) {
+    const cells = resolveTeamCells(SAVE.team, false);
+    const occ = cellOccupant(cells, d.over.r, d.over.c, d.charId);
+    if (setAllyCell(d.charId, d.over.r, d.over.c)) { SFX.tap(); msg(occ ? '자리 교환' : '배치 완료', '#8fe0ff', prepCellLabel(d.over.r, d.over.c)); }
+  }
+  G.prepSel = null;
 }
 function openChar(charId, fromRoster) {
   if (SAVE.newChars[charId]) { SAVE.newChars[charId] = 0; writeSave(); }   // NEW 해제: 사용자가 직접 열었을 때만
@@ -3152,7 +3379,8 @@ function refreshBattleTeam() {
   }
   for (const u of units) {
     if (u.side === 'ally' && !u.dead) {
-      const p = slotPos('ally', u.slot, field, false, u.rowKey);
+      if (u.charId) u.cell = allyCellOf(u.charId);
+      const p = unitHomePos(u, field);
       u.homeX = p.x; u.homeY = p.y;
     }
   }
@@ -3222,6 +3450,16 @@ function onUIClick(b) {
     case 'roster': G.rosterOpen = true; G.screen = 'battle'; G.selectedChar = null; G.charFromRoster = false; SFX.tap(); break;
     case 'arena': G.screen = 'arena'; G.rosterOpen = false; G.selectedChar = null; SFX.tap(); break;
     case 'speed': toggleSpeed(); break;
+    case 'prepStart': startPrepNow(); SFX.tap(); break;
+    case 'prepTimer':
+      SAVE.prepTimer = !(SAVE.prepTimer !== false);
+      writeSave(); SFX.tap();
+      if (!SAVE.prepTimer) {
+        const pb = G.battle;
+        if (pb && pb.phase === 'prep') startPrepNow();
+        msg('준비 타이머 OFF', '#9fd0ff', '다음 스테이지부터 바로 전투 시작');
+      } else msg('준비 타이머 ON', '#8fdc6a', '전투 전 ' + PREP_TIME + '초 셀 배치 준비');
+      break;
     case 'close': closeCurrentOverlay(); break;
     case 'charSlot':
       if (gradeOf(d) == null) { SFX.deny(); { const c = CH_BY_ID[d]; msg('미보유 영웅', '#8a7ab0', c ? ('“' + (c.hint || '영혼 소환으로 만날 수 있습니다') + '”') : ''); } }
@@ -3404,6 +3642,7 @@ function update(dt) {
   if (G.battle) {
     if (!G.battle.over) {
       if (G.hitstop > 0) G.hitstop = Math.max(0, G.hitstop - dt);   // 히트스톱(짧은 정지 프레임)
+      else if (G.battle.phase === 'prep') updateBattle(dt);         // 준비 카운트다운은 배속과 무관하게 실시간
       else for (let i = 0; i < G.speed; i++) updateBattle(dt);
     } else {
       G.battle.overT = (G.battle.overT || 0) + dt;
