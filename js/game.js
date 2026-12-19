@@ -71,7 +71,7 @@ const defaultSave = () => ({
   tickets: 0, buffs: { atk: 0, hp: 0, spd: 0, crit: 0 }, autoReward: false, tacticalCount: 0,
   autoEquip: true, autoDeploy: true, autoUlt: true, newChars: {}, stars: {}, blessing: 0, seenChars: {}, summons: 0,
   shards: 0, training: { atk: 0, hp: 0, crit: 0, drop: 0 }, sigSeen: {}, rows: {},
-  prepTimer: true, cells: {}
+  prepTimer: true, cells: {}, traits: {}
 });
 let SAVE = defaultSave();
 function loadSave() {
@@ -103,8 +103,10 @@ function loadSave() {
       if (!SAVE.rows || typeof SAVE.rows !== 'object') SAVE.rows = {};
       if (SAVE.prepTimer == null) SAVE.prepTimer = true;
       if (!SAVE.cells || typeof SAVE.cells !== 'object') SAVE.cells = {};
+      if (!SAVE.traits || typeof SAVE.traits !== 'object') SAVE.traits = {};
       // 이미 보유 중인 캐릭터는 도감 해금 상태로
       for (const id in SAVE.roster) if (CH_BY_ID[id]) SAVE.seenChars[id] = 1;
+      ensureTraits();                     // R9 호환: 성격·특성이 없는 기존 영웅에 자동 부여
       // 구버전 저장 마이그레이션: 단일 무기 슬롯(SAVE.equip[cid] = uid) → { weapon: uid }
       for (const cid in SAVE.equip) {
         const v = SAVE.equip[cid];
@@ -369,6 +371,7 @@ function rollSummonOne() {
   SAVE.seenChars[c.id] = 1;
   if (prev == null) {
     SAVE.roster[c.id] = g;
+    ensureTrait(c.id);                              // R9: 새 영웅 성격·특성 부여
     SAVE.newChars[c.id] = 1;
     res.star = 0;
   } else if (g > prev) {
@@ -401,7 +404,7 @@ function doSummon(n) {
   if (SAVE.autoEquip) autoEquipAll();              // 새 영웅·새 편성에 5슬롯 장비 재배치
   writeSave();
   if (typeof refreshBattleTeam === 'function') refreshBattleTeam();
-  G.gacha = { results, t: 0, cost, n: cnt };
+  G.gacha = { results, t: 0, cost, n: cnt, sayPending: true };   // R9: 결과창을 닫을 때 용병 머리 위 말풍선
   SFX.recruitReveal(results.some(r => r.grade >= 4));
   return results;
 }
@@ -433,6 +436,7 @@ function finishMeasure() {
   m.phase = 'reveal';
   m.t = 0;
   SAVE.roster[m.charId] = g;
+  ensureTrait(m.charId);                            // R9: 영입 영웅 성격·특성 부여
   SAVE.newChars[m.charId] = 1;                     // NEW 배지 (상세창 열면 해제)
   const dep = autoDeployChar(m.charId);            // 자동 편성: 빈칸 또는 최약체 교체
   m.deployed = dep || null;
@@ -453,6 +457,7 @@ function releaseChar(charId) {
   if (i >= 0) SAVE.team.splice(i, 1);
   delete SAVE.equip[charId];
   delete SAVE.newChars[charId];
+  if (SAVE.traits) delete SAVE.traits[charId];
   writeSave();
   SFX.release && SFX.release();
   msg('방출 완료', '#d38bff', '공명 정수 +' + essence + ' · ' + gold + 'G');
@@ -463,6 +468,30 @@ function gradeUp(charId, steps) {
   if (g == null) return;
   SAVE.roster[charId] = clamp(g + steps, 0, GRADES.length - 1);
 }
+
+/* ═════════ R9 성격 · 특성 (SAVE.traits[charId]) ═════════ */
+function traitOf(charId) {
+  if (!SAVE.traits) SAVE.traits = {};
+  const id = SAVE.traits[charId];
+  if (traitDef(id)) return TRAITS[id];
+  return traitDef(traitDefaultFor(charId));
+}
+function ensureTrait(charId) {
+  if (!SAVE.traits) SAVE.traits = {};
+  if (!traitDef(SAVE.traits[charId])) SAVE.traits[charId] = traitDefaultFor(charId);
+  return SAVE.traits[charId];
+}
+function ensureTraits() {
+  if (!SAVE.traits || typeof SAVE.traits !== 'object') SAVE.traits = {};
+  let changed = false;
+  for (const id in SAVE.roster) {
+    if (!CH_BY_ID[id]) continue;
+    if (!traitDef(SAVE.traits[id])) { SAVE.traits[id] = traitDefaultFor(id); changed = true; }
+  }
+  return changed;
+}
+/* 특성 실수치 배율(1=보정 없음). makeAllyUnit · charStatSummary · charPower 가 공용 사용 */
+function traitBonusOf(charId) { const t = traitOf(charId); return traitMods(t ? t.id : null); }
 
 /* ═════════ 유닛 생성 ═════════ */
 function equipSlotsOf(charId) {
@@ -521,7 +550,8 @@ function charPower(charId) {
   const gm = g == null ? 0 : GRADES[g].mul;
   const eb = equipBonus(charId);
   const tb = trainingBonus(), cb = collectionBonus();
-  return Math.round((c.hp * 0.35 * (1 + eb.hpPct) + c.atk * 1.7 * (1 + eb.atkPct) + eb.atk * 0.9 + eb.hp * 0.35) * gm * (isHealerChar(c) ? 1.08 : 1) * (SAVE.asc[charId] ? 1.15 : 1) * tb.atk * cb.atk);
+  const tb2 = traitBonusOf(charId);
+  return Math.round((c.hp * tb2.hpMul * 0.35 * (1 + eb.hpPct) + c.atk * tb2.atkMul * 1.7 * (1 + eb.atkPct) + eb.atk * 0.9 + eb.hp * 0.35) * gm * (isHealerChar(c) ? 1.08 : 1) * (SAVE.asc[charId] ? 1.15 : 1) * tb.atk * cb.atk);
 }
 /* 자동 편성: 더 높은 등급/전투력 캐릭터 영입 시 빈칸 또는 최약체 교체 (힐러·탱커 균형 보호) */
 function autoDeployChar(charId) {
@@ -693,15 +723,17 @@ function makeAllyUnit(charId, slotIndex, syn, ghost) {
   const starMul = 1 + 0.03 * starN;
   const tb = ghost ? { atk: 1, hp: 1, crit: 0, drop: 0 } : trainingBonus();
   const cb = ghost ? { atk: 1, hp: 1, crit: 0, drop: 0 } : collectionBonus();
+  const trId = ghost ? null : ensureTrait(charId);
+  const trm = traitMods(trId);                         // R9 성격·특성 소폭 보정
   const gear = eb.atk * syn.gear * gm * (syn.hasSmith ? 1.08 : 1);
   const magicMul = c.range > 40 ? syn.magic : 1;
   const rangedMul = c.range > 40 ? (syn.ranged || 1) : 1;
-  let maxHp = (c.hp * syn.maxHp * gm * (asc ? 1.08 : 1) * (1 + 0.10 * (buffs.hp || 0)) + eb.hp) * (1 + (eb.hpPct || 0)) * starMul * tb.hp * cb.hp;
-  let atk = (c.atk * gm + gear) * syn.atk * magicMul * rangedMul * (asc ? 1.1 : 1) * (1 + 0.08 * (buffs.atk || 0)) * (syn.hasBard ? 1.08 : 1) * (eb.sig ? 1.05 : 1) * (1 + (eb.atkPct || 0)) * starMul * tb.atk * cb.atk;
-  let cdMul = 1 / (syn.atkSpeed * (1 + eb.spd) * (asc && charId === 'hunter' ? 1.25 : 1));
-  let crit = 0.06 + syn.crit + 0.04 * (buffs.crit || 0) + eb.crit + tb.crit + cb.crit;
-  let dmgTakenMul = (charId === 'guardian' ? 0.8 : 1) * (asc && charId === 'paladin' ? 0.88 : 1) * syn.dmgTaken * (syn.hasPaladin ? 0.95 : 1) * (1 - Math.min(0.5, eb.def));
-  let speed = c.speed * (c.range > 40 ? 0.8 : 1);
+  let maxHp = (c.hp * syn.maxHp * gm * (asc ? 1.08 : 1) * (1 + 0.10 * (buffs.hp || 0)) + eb.hp) * (1 + (eb.hpPct || 0)) * starMul * tb.hp * cb.hp * trm.hpMul;
+  let atk = (c.atk * gm + gear) * syn.atk * magicMul * rangedMul * (asc ? 1.1 : 1) * (1 + 0.08 * (buffs.atk || 0)) * (syn.hasBard ? 1.08 : 1) * (eb.sig ? 1.05 : 1) * (1 + (eb.atkPct || 0)) * starMul * tb.atk * cb.atk * trm.atkMul;
+  let cdMul = 1 / (syn.atkSpeed * (1 + eb.spd) * (asc && charId === 'hunter' ? 1.25 : 1) * trm.haste);
+  let crit = 0.06 + syn.crit + 0.04 * (buffs.crit || 0) + eb.crit + tb.crit + cb.crit + trm.critAdd;
+  let dmgTakenMul = (charId === 'guardian' ? 0.8 : 1) * (asc && charId === 'paladin' ? 0.88 : 1) * syn.dmgTaken * (syn.hasPaladin ? 0.95 : 1) * (1 - Math.min(0.5, eb.def)) * trm.dmgTakenMul;
+  let speed = c.speed * (c.range > 40 ? 0.8 : 1) * trm.speedMul;
   let range = c.range;
   let lifesteal = syn.lifesteal || 0;
   const rowKey = ghost ? (c.row === 'back' ? 'back' : 'front') : rowOf(charId);
@@ -745,8 +777,8 @@ function makeAllyUnit(charId, slotIndex, syn, ghost) {
     hitFlash: 0, dead: false, deadT: 0, dir: 1, t: rand(0, 3), bob: rand(0, 6),
     cell: ghost ? null : allyCellOf(charId), walk: 0,
     slowT: 0, stunT: 0, castT: 0, atkAnim: 0, hurtT: 0,
-    mana: rand(0, 34), manaMax: 100, manaRate: rand(0.86, 1.14) * (1 + eb.mana), skillCd: rand(1.0, 2.4), passiveT: rand(0.5, 2.5), hasteT: 0, guardT: 0, atkUpT: 0,
-    crit, dmgTakenMul, lifesteal, dropBonus: (eb.drop || 0) + tb.drop + cb.drop, sigTag: eb.sig,
+    mana: rand(0, 34), manaMax: 100, manaRate: rand(0.86, 1.14) * (1 + eb.mana) * trm.manaMul, skillCd: rand(1.0, 2.4), passiveT: rand(0.5, 2.5), hasteT: 0, guardT: 0, atkUpT: 0,
+    crit, dmgTakenMul, lifesteal, dropBonus: (eb.drop || 0) + tb.drop + cb.drop + trm.dropAdd, sigTag: eb.sig, trait: trId, healMul: trm.healMul,
     asc, size: 18, isBoss: false, syn
   };
 }
@@ -780,7 +812,8 @@ function startBattle(mode, opts) {
   const syn = synergyBonus(SAVE.team.filter(id => CH_BY_ID[id]));
   const b = {
     mode, t: 0, over: false, result: null, units: [], projectiles: [], fx: [], texts: [], gained: 0, itemsGained: 0,
-    stage: G.stage, syn, info: null, spawnT: 0, wave: 0, introT: 0, vsName: '', phase: 'battle', prepT: 0
+    stage: G.stage, syn, info: null, spawnT: 0, wave: 0, introT: 0, vsName: '', phase: 'battle', prepT: 0,
+    bubbles: [], focus: null, focusT: 0
   };
   G.battle = b;
   G.prepDrag = null; G.prepSel = null;
@@ -834,7 +867,7 @@ function startBattle(mode, opts) {
   const wantPrep = (mode === 'stage' || mode === 'arena') && !opts.noPrep && SAVE.prepTimer !== false;
   layoutUnits();
   if (wantPrep) { b.phase = 'prep'; b.prepT = PREP_TIME; b.introT = 0; applyCellsToBattle(); }
-  else { b.phase = 'battle'; b.prepT = 0; b.introT = opts.instant ? 0.35 : 0.6; }
+  else { b.phase = 'battle'; b.prepT = 0; b.introT = opts.instant ? 0.35 : 0.6; sayOnBattleStart(b, 0.75); }   // R9: 준비 타이머 OFF·던전도 전투 시작 말풍선
   return b;
 }
 /* ═════════ 특수 파밍 던전 3종 ═════════ */
@@ -845,6 +878,7 @@ function startDungeon(type) {
   const b = {
     mode: 'dungeon', t: 0, over: false, result: null, units: [], projectiles: [], fx: [], texts: [], gained: 0, itemsGained: 0,
     stage: best, syn, info: null, spawnT: 0, wave: 0, introT: 1.1, vsName: def.name, phase: 'battle', prepT: 0,
+    bubbles: [], focus: null, focusT: 0,
     dungeon: { type, def, time: def.time, kills: 0, wave: 0, waves: def.waves, spawnT: 0.8, tier: best, clearT: null }
   };
   G.battle = b; G.mode = 'dungeon'; G.dungeonRun = type; G.dungeonResult = null;
@@ -859,6 +893,7 @@ function startDungeon(type) {
   };
   spawnDungeonWave(b);
   layoutUnits();
+  sayOnBattleStart(b, 1.25);
   return b;
 }
 function spawnDungeonWave(b) {
@@ -1009,6 +1044,7 @@ function beginBattlePhase(b) {
   if (!b || b.phase !== 'prep') return;
   b.phase = 'battle'; b.prepT = 0; b.introT = 0.5;
   G.prepDrag = null; G.prepSel = null;
+  sayOnBattleStart(b, 0.3);              // R9: 전투 시작 — 일부 아군 머리 위 짧은 말풍선
 }
 function startPrepNow() {
   const b = G.battle;
@@ -1049,6 +1085,11 @@ function aliveOf(b, side) { return b.units.filter(u => u.side === side && !u.dea
 function chooseTarget(b, u) {
   const foes = aliveOf(b, u.side === 'ally' ? 'enemy' : 'ally');
   if (!foes.length) return null;
+  // R9 수동 개입: 아군은 🎯 집중 대상이 살아 있으면 그 적을 최우선으로 노린다
+  if (u.side === 'ally') {
+    const ft = focusTargetOf(b);
+    if (ft) return ft;
+  }
   // 탱커 도발: 적은 수호 태그 아군을 우선
   if (u.side === 'enemy') {
     const tank = foes.find(f => f.tag === '수호' || f.charId === 'guardian');
@@ -1062,6 +1103,26 @@ function chooseTarget(b, u) {
     if (d < bd) { bd = d; best = f; }
   }
   return best;
+}
+/* ───────── R9 수동 개입: 적 클릭 집중 공격 (+10% 집중 피해) ───────── */
+const FOCUS_DMG_MUL = 1.10;
+function focusTargetOf(b) {
+  const f = b && b.focus;
+  return (f && f.side === 'enemy' && !f.dead && f.hp > 0) ? f : null;
+}
+function setFocusTarget(b, target) {
+  if (!b || !target || target.side !== 'enemy' || target.dead) return false;
+  if (b.focus === target) {                     // 같은 적을 다시 누르면 집중 해제
+    b.focus = null;
+    if (typeof SFX !== 'undefined' && SFX.tap) SFX.tap();
+    return false;
+  }
+  b.focus = target; b.focusT = 0;
+  // 아군 캐시 타겟을 비워 다음 프레임부터 집중 대상으로 재지정
+  for (const u of b.units) if (u.side === 'ally' && !u.dead && u.target !== target) u.target = null;
+  fxRing(b, target.x, target.y - 8, '#ffd76a', 4, 24, 0.42, 2);
+  if (typeof SFX !== 'undefined' && SFX.tap) SFX.tap();
+  return true;
 }
 function hitstop(sec) { G.hitstop = Math.min(0.11, Math.max(G.hitstop || 0, sec)); }
 function shake(v) { G.shake = Math.min(11, Math.max(G.shake || 0, v)); }
@@ -1086,6 +1147,7 @@ function fxDome(b, x, y, col, r, life, delay) { addFx(b, { kind: 'dome', x, y, c
 function healUnit(b, src, tgt, amount, col) {
   if (!tgt || tgt.dead) return 0;
   if (tgt.hp >= tgt.maxHp - 0.5) return 0;          // 만피 아군에는 숫자·이펙트 남발하지 않음
+  if (src && src.side === 'ally' && src.healMul > 1) amount *= src.healMul;   // R9 '다정함' 특성 회복량 보정
   const h = Math.max(1, Math.round(amount));
   const before = tgt.hp;
   tgt.hp = Math.min(tgt.maxHp, tgt.hp + h);
@@ -1261,6 +1323,9 @@ function updateBattle(dt) {
   for (const u of b.units) {
     if (!u.dead && u.hp <= 0) { u.dead = true; u.deadT = 0; onUnitDeath(b, u); }
   }
+  // 집중 대상이 쓰러지면 집중 해제
+  if (b.focus && (b.focus.dead || b.focus.hp <= 0 || b.focus.side !== 'enemy')) b.focus = null;
+  if (b.focus) b.focusT = (b.focusT || 0) + dt;
   // 던전: 웨이브 진행 / 제한시간 종료 처리
   if (b.mode === 'dungeon' && b.dungeon && !b.over) {
     const d = b.dungeon;
@@ -1405,6 +1470,8 @@ function passiveTick(b, u, dt) {
 }
 function dealDamage(b, src, tgt, dmg, crit, kind) {
   let val = dmg;
+  // R9 집중 공격: 아군 → 🎯 집중 대상 피해 +10%
+  if (src && src.side === 'ally' && dstIsFocus(b, tgt)) val = Math.round(val * FOCUS_DMG_MUL);
   if (tgt.dmgTakenMul) val = Math.round(val * tgt.dmgTakenMul);
   if (tgt.charId === 'abyssWarden' && tgt.hp / tgt.maxHp < 0.3) val = Math.round(val * (tgt.asc ? 0.6 : 0.7));
   if (tgt.guardT > 0) val = Math.round(val * 0.6);
@@ -1427,6 +1494,7 @@ function dealDamage(b, src, tgt, dmg, crit, kind) {
   if (tgt.side === 'ally') gainMana(tgt, 2.2);
   if (tgt.isBoss) shake(1);
 }
+function dstIsFocus(b, tgt) { return !!(b && b.focus && b.focus === tgt && !tgt.dead); }
 
 /* ═════════ 고유 스킬 (쿨다운마다 1회) ═════════ */
 function castSkill(b, u) {
@@ -1920,17 +1988,83 @@ function onUnitDeath(b, u) {
 function addText(b, x, y, val, col, sc) {
   b.texts.push({ x, y, val: String(val), col, t: 0, life: sc > 1 ? 0.9 : 0.65, vy: sc > 1 ? -34 : -26, sc: sc || 1 });
 }
+/* ───────── R9 말풍선: 아군 머리 위에 짧게 뜨고 사라지는 픽셀 말풍선 (최대 2개 · 겹침 방지) ───────── */
+const MAX_BUBBLES = 2;
+function addBubble(b, u, text, dur, delay) {
+  if (!b || !u || !text || u.dead || u.side !== 'ally' || !u.charId) return null;
+  if (!b.bubbles) b.bubbles = [];
+  // 이미 활성(또는 곧 뜰 예정)인 말풍선 목록 (t < dur 이면 대기·표시 중)
+  const live = b.bubbles.filter(x => x.t < x.dur);
+  for (const x of live) {
+    if (x.u === u) return null;                                     // 같은 영웅 중복 금지
+    if (Math.abs(x.u.x - u.x) < 46 && Math.abs(x.u.y - u.y) < 30) return null;   // 화면상 겹치는 위치 금지
+  }
+  if (live.length >= MAX_BUBBLES) {                                 // 최대 2개: 가장 오래된 것을 내린다
+    const old = live.slice().sort((a, c) => a.t - c.t)[0];
+    if (old) old.t = old.dur;
+  }
+  const bt = { u, text: String(text), t: -(delay || 0), dur: dur || 1.7 };
+  b.bubbles.push(bt);
+  if (b.bubbles.length > 8) b.bubbles = b.bubbles.filter(x => x.t < x.dur);
+  return bt;
+}
+function sayOnBattleStart(b, delay) {
+  if (!b) return;
+  delay = delay || 0;
+  const allies = b.units.filter(u => u.side === 'ally' && !u.dead && u.charId);
+  if (!allies.length) return;
+  const first = allies[Math.floor(Math.random() * allies.length)];
+  const tr = traitOf(first.charId);
+  const l1 = (tr && tr.line && Math.random() < 0.55) ? tr.line : TRAIT_SAYS[Math.floor(Math.random() * TRAIT_SAYS.length)];
+  addBubble(b, first, l1, 1.8, delay);
+  const rest = allies.filter(u => u !== first && Math.abs(u.x - first.x) > 44);
+  if (rest.length) {
+    const second = rest[Math.floor(Math.random() * rest.length)];
+    addBubble(b, second, TRAIT_SAYS[Math.floor(Math.random() * TRAIT_SAYS.length)], 1.6, delay + 0.4);
+  }
+}
+function sayOnSummon(results) {
+  const b = G.battle;
+  if (!b || !results || !results.length) return null;
+  const r = results.find(x => x.dup === false || x.upgraded) || results[0];
+  const id = r && r.charId;
+  if (!id) return null;
+  const tr = traitOf(id);
+  const u = (b.units || []).find(x => x.side === 'ally' && x.charId === id && !x.dead);
+  if (u) return addBubble(b, u, (tr && tr.line) || TRAIT_SAYS[0], 1.9, 0);
+  // 출전 중이 아니면 아무 아군이나 축하 말풍선
+  const allies = (b.units || []).filter(x => x.side === 'ally' && !x.dead && x.charId);
+  if (!allies.length) return null;
+  const a = allies[Math.floor(Math.random() * allies.length)];
+  return addBubble(b, a, '새 동료가 합류했어요!', 1.9, 0);
+}
+function sayOnVictory(b) {
+  if (!b) return;
+  const allies = b.units.filter(u => u.side === 'ally' && !u.dead && u.charId);
+  if (!allies.length) return;
+  const boss = !!(b.info && b.info.isBoss);
+  const lines = boss ? ['한 방 더!', '보스 격파! 단장님, 해냈어요!', '이게 우리 용병단이다!'] : ['승리다!', '한 방 더!', '단장님, 이겼어요!'];
+  const first = allies[Math.floor(Math.random() * allies.length)];
+  addBubble(b, first, lines[Math.floor(Math.random() * lines.length)], 2.0, 0);
+  const rest = allies.filter(u => u !== first && Math.abs(u.x - first.x) > 44);
+  if (rest.length) {
+    const second = rest[Math.floor(Math.random() * rest.length)];
+    addBubble(b, second, lines[Math.floor(Math.random() * lines.length)], 1.8, 0.28);
+  }
+}
 function addFx(b, f) { if (f.t == null) f.t = 0; if (f.delay == null) f.delay = 0; b.fx.push(f); }
 
 function endBattle(b, win) {
   b.over = true;
   b.result = win ? 'win' : 'lose';
+  if (win) sayOnVictory(b);              // R9 승리·보스 격파 말풍선
   if (b.mode === 'dungeon') {
     endDungeon(b, win);
     return;
   }
   if (b.mode === 'stage') {
     if (win) {
+      const beforeLeague = leagueOf(SAVE.best);
       if (!b.replay) {
         G.stage++;
         SAVE.best = Math.max(SAVE.best, G.stage);
@@ -1953,6 +2087,12 @@ function endBattle(b, win) {
       }
       G.whiteFlash = Math.max(G.whiteFlash || 0, 0.35);
       if (b.gained > 0) G.toast.push({ text: '+' + b.gained + 'G', col: '#ffd76a', t: 0 });
+      // R9 용병단 리그 승격 알림
+      const afterLeague = leagueOf(SAVE.best);
+      if (afterLeague.index > beforeLeague.index) {
+        G.toast.push({ text: '🏆 ' + afterLeague.name + ' 승격!', col: afterLeague.col, t: 0 });
+        G.leagueUp = { name: afterLeague.name, col: afterLeague.col, t: 0 };
+      }
     } else {
       SFX.lose();
       G.lastWinner = 'lose';

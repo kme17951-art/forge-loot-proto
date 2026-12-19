@@ -58,7 +58,12 @@ const RIG = (function () {
   }
   function newLayer() {
     const c = newCanvas(GW, GH);
-    return { c, x: c.getContext('2d'), m: new Uint8Array(GW * GH), cols: new Array(GW * GH).fill(null) };
+    return { c, x: c.getContext('2d'), m: new Uint8Array(GW * GH), cols: new Array(GW * GH).fill(null), eye: [] };
+  }
+  /* R9: 눈 픽셀 기록용 도트 — 16비트 점눈 통계(유색 점눈 + 작은 하이라이트 비율)를 bake 에서 계산 */
+  function eyePix(L, x, y, col) {
+    dot(L, x, y, col);
+    if (L.eye && col) L.eye.push(col);
   }
   function dot(L, x, y, col) {
     x = Math.round(x); y = Math.round(y);
@@ -198,6 +203,16 @@ const RIG = (function () {
       pixels: px, bbox: [bx0, by0, bx1, by1], grounded: by1 === FEET,
       pureBlack: outSet.has('#000000') || fillSet.has('#000000')
     };
+    // R9: 16비트 도트 눈 통계 — 유색 점눈(colored) + 작은 흰 하이라이트(white) + 사용 색 수
+    const eyeCols = L.eye || [];
+    let eyeWhite = 0, eyeColored = 0;
+    const eyeSet = new Set();
+    for (const ec of eyeCols) {
+      const rgb = rgbOf(ec);
+      if (rgb[0] >= 235 && rgb[1] >= 235 && rgb[2] >= 225) eyeWhite++; else eyeColored++;
+      eyeSet.add(ec);
+    }
+    stats.eye = { n: eyeCols.length, white: eyeWhite, colored: eyeColored, distinct: eyeSet.size };
     return { c, fm, sx0, sx1, tint: {}, stats };
   }
   function tinted(entry, prop, col) {
@@ -779,20 +794,23 @@ const RIG = (function () {
         dot(L, fx, ey + 1, lash); dot(L, fx + 1, ey, lash);
       }
     } else if (a.glow) {
-      // 발광 눈
-      const gl = P.glow;
-      dot(L, ex, ey, '#ffffff'); dot(L, ex + 1, ey, lt(gl, 0.4));
-      dot(L, ex, ey + 1, gl); dot(L, ex + 1, ey + 1, dk(gl, 0.3));
-      dot(L, ex, ey + 2, dk(gl, 0.45)); dot(L, ex + 1, ey + 2, dk(gl, 0.2));
-      dot(L, fx, ey, lt(gl, 0.35)); dot(L, fx, ey + 1, gl); dot(L, fx, ey + 2, dk(gl, 0.35));
+      // R9 발광 점눈: 2×3 유색 발광 점눈 + 흰 하이라이트 1px · 먼쪽 1×2
+      const gl = P.glow, glL = lt(gl, 0.42), glD = dk(gl, 0.34);
+      eyePix(L, ex, ey, '#ffffff'); eyePix(L, ex + 1, ey, glL);
+      eyePix(L, ex, ey + 1, gl); eyePix(L, ex + 1, ey + 1, gl);
+      eyePix(L, ex, ey + 2, glD); eyePix(L, ex + 1, ey + 2, dk(gl, 0.52));
+      eyePix(L, fx, ey + 1, gl); eyePix(L, fx, ey + 2, glD);
+      dot(L, ex - 1, ey - 1, dk(gl, 0.6)); dot(L, ex, ey - 1, dk(gl, 0.55)); dot(L, ex + 1, ey - 1, dk(gl, 0.55)); dot(L, fx, ey, dk(gl, 0.55));
     } else {
-      // 아몬드형 3/4 애니 눈 (근쪽 2×3 · 먼쪽 1×3)
-      dot(L, ex, ey, '#ffffff'); dot(L, ex + 1, ey, lt(eye, 0.42));
-      dot(L, ex, ey + 1, eye); dot(L, ex + 1, ey + 1, dk(eye, 0.42));
-      dot(L, ex, ey + 2, dk(eye, 0.3)); dot(L, ex + 1, ey + 2, dk(eye, 0.55));
-      dot(L, fx, ey, lt(eye, 0.45)); dot(L, fx, ey + 1, eye); dot(L, fx, ey + 2, dk(eye, 0.45));
-      // 윗 속눈썹 라인
-      dot(L, ex - 1, ey - 1, lash); dot(L, ex, ey - 1, lash); dot(L, ex + 1, ey - 1, lash); dot(L, ex + 2, ey - 1, dk(lash, 0.25));
+      // R9 16비트 도트 눈: 큰 흰자 없이 또렸한 2×3 유색 점눈 + 작은 하이라이트 1px · 먼쪽 1×3
+      const eL = lt(eye, 0.30), eD = dk(eye, 0.30), eDD = dk(eye, 0.52);
+      eyePix(L, ex, ey, '#ffffff');                       // 작은 하이라이트 1px
+      eyePix(L, ex + 1, ey, eL);
+      eyePix(L, ex, ey + 1, eye); eyePix(L, ex + 1, ey + 1, eye);
+      eyePix(L, ex, ey + 2, eD); eyePix(L, ex + 1, ey + 2, eDD);
+      eyePix(L, fx, ey, eL); eyePix(L, fx, ey + 1, eye); eyePix(L, fx, ey + 2, eDD);
+      // 얇은 윗 속눈썹 (눈매를 또렸하게)
+      dot(L, ex - 1, ey - 1, lash); dot(L, ex, ey - 1, lash); dot(L, ex + 1, ey - 1, lash);
       dot(L, fx, ey - 1, lash);
     }
     // 눈썹
@@ -1182,13 +1200,14 @@ const RIG = (function () {
     dot(L, g.hx, g.headTop + 4, furD); dot(L, g.hx - 5, g.headTop + 5, furD);
     // 볼 하이라이트
     dot(L, g.hx - 3, g.headTop + 1, fur2); dot(L, g.hx - 1, g.headTop, fur2); dot(L, g.hx + 2, g.headTop + 1, furL);
-    // 고양이 눈
+    // 고양이 눈 (R9 16비트 점눈: 2×3 유색 + 작은 하이라이트 1px)
     const eye = a.eye || '#5a8a4a';
-    dot(L, ex, ey, '#ffffff'); dot(L, ex + 1, ey, lt(eye, 0.35));
-    dot(L, ex, ey + 1, eye); dot(L, ex + 1, ey + 1, dk(eye, 0.35));
-    dot(L, ex, ey + 2, dk(eye, 0.4)); dot(L, ex + 1, ey + 2, '#2a1e14');
-    dot(L, fx, ey + 1, eye); dot(L, fx, ey + 2, dk(eye, 0.4)); dot(L, fx, ey, lt(eye, 0.4));
-    rect(L, ex - 1, ey - 1, 4, 1, furD); dot(L, fx, ey - 1, furD);
+    const eL = lt(eye, 0.30), eD = dk(eye, 0.32), eDD = dk(eye, 0.55);
+    eyePix(L, ex, ey, '#ffffff'); eyePix(L, ex + 1, ey, eL);
+    eyePix(L, ex, ey + 1, eye); eyePix(L, ex + 1, ey + 1, eD);
+    eyePix(L, ex, ey + 2, eD); eyePix(L, ex + 1, ey + 2, eDD);
+    eyePix(L, fx, ey, eL); eyePix(L, fx, ey + 1, eye); eyePix(L, fx, ey + 2, eDD);
+    dot(L, ex - 1, ey - 1, furD); dot(L, ex, ey - 1, furD); dot(L, ex + 1, ey - 1, furD); dot(L, fx, ey - 1, furD);
     // 코 · 입
     dot(L, g.hx + 5, ey + 4, '#ff7a90'); dot(L, g.hx + 5, ey + 5, '#d85a70');
     dot(L, g.hx + 3, ey + 6, dk(fur, 0.45)); dot(L, g.hx + 4, ey + 7, dk(fur, 0.45)); dot(L, g.hx + 5, ey + 6, dk(fur, 0.35)); dot(L, g.hx + 6, ey + 6, dk(fur, 0.35));
@@ -1230,11 +1249,12 @@ const RIG = (function () {
     for (let x = g.hx - 2; x <= g.hx + 8; x += 3) dot(L, x, g.headCy + 7, skinD);
     dot(L, g.hx - 4, g.headCy + 2, skinD); dot(L, g.hx - 1, g.headCy + 4, skinD); dot(L, g.hx - 6, g.headCy - 1, skinD);
     dot(L, g.hx - 3, g.headCy - 5, skinL); dot(L, g.hx, g.headCy - 6, skinL);
-    // 눈 (발광)
+    // 눈 (발광 · R9 유색 점눈 2×3 + 작은 하이라이트 1px)
     const gl = a.glow || a.eye || '#ffd35a';
-    rect(L, g.hx + 2, ey, 3, 3, dk(gl, 0.35));
-    rect(L, g.hx + 2, ey, 2, 2, gl); dot(L, g.hx + 2, ey, '#ffffff'); dot(L, g.hx + 3, ey + 1, lt(gl, 0.3));
-    dot(L, g.hx - 5, ey + 1, gl); dot(L, g.hx - 5, ey + 2, dk(gl, 0.3));
+    eyePix(L, g.hx + 2, ey, dk(gl, 0.55)); eyePix(L, g.hx + 3, ey, dk(gl, 0.50)); eyePix(L, g.hx + 4, ey, dk(gl, 0.55));
+    eyePix(L, g.hx + 2, ey + 1, '#ffffff'); eyePix(L, g.hx + 3, ey + 1, gl); eyePix(L, g.hx + 4, ey + 1, gl);
+    eyePix(L, g.hx + 2, ey + 2, gl); eyePix(L, g.hx + 3, ey + 2, dk(gl, 0.38)); eyePix(L, g.hx + 4, ey + 2, dk(gl, 0.45));
+    eyePix(L, g.hx - 5, ey + 1, gl); eyePix(L, g.hx - 5, ey + 2, dk(gl, 0.3));
     // 눈썹 융기
     rect(L, g.hx + 1, ey - 1, 5, 1, skinD);
     // 뿔 (크게 뒤로)
@@ -2018,8 +2038,10 @@ const RIG = (function () {
     if (frame === 'hurt' || frame === 'win0' || frame === 'win1') {
       dot(L, ex, ey + 1, dk(gl, 0.4)); dot(L, ex + 1, ey, dk(gl, 0.4)); dot(L, ex + 2, ey + 1, dk(gl, 0.4));
     } else {
-      rect(L, ex, ey, 3, 3, gl); dot(L, ex, ey, '#ffffff'); dot(L, ex + 1, ey, lt(gl, 0.4)); dot(L, ex + 2, ey + 2, dk(gl, 0.4));
-      dot(L, cx + 7, ey + 1, gl); dot(L, cx + 8, ey + 1, dk(gl, 0.3));
+      eyePix(L, ex, ey, '#ffffff'); eyePix(L, ex + 1, ey, lt(gl, 0.42));
+      eyePix(L, ex, ey + 1, gl); eyePix(L, ex + 1, ey + 1, gl);
+      eyePix(L, ex, ey + 2, dk(gl, 0.45)); eyePix(L, ex + 1, ey + 2, dk(gl, 0.52));
+      eyePix(L, cx + 7, ey + 1, gl); eyePix(L, cx + 8, ey + 1, dk(gl, 0.3));
     }
     // 볼터치 · 뿔
     if (a.blush) { dot(L, cx + 11, base - 27 + bob, mixc(c1, '#ff7a9a', 0.5)); dot(L, cx + 12, base - 27 + bob, mixc(c1, '#ff7a9a', 0.4)); }
@@ -2531,7 +2553,7 @@ const RIG = (function () {
 
   return {
     drawHero, drawEnemy, enemyHeight, specOf, pixelStats, frameForHero, frameForEnemy, clearCache,
-    EDEF, ENEMY_DH, WLEN, BUILDS, NATIVE_H, VERSION: 'r8-pixel',
+    EDEF, ENEMY_DH, WLEN, BUILDS, NATIVE_H, VERSION: 'r8-pixel', BUILD: 'r9-doteyes',
     GRID: { GW, GH, FEET, AX },
     FRAMES: ['idle0', 'idle1', 'walk0', 'walk1', 'walk2', 'walk3', 'atkw', 'atk', 'atkr', 'aim', 'recoil', 'cast0', 'cast1', 'hurt', 'win0', 'win1', 'stun0', 'stun1']
   };

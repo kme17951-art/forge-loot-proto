@@ -57,6 +57,70 @@ function rollGrade() {
   for (let i = 0; i < GRADE_W.length; i++) { r -= GRADE_W[i]; if (r <= 0) return i; }
   return 0;
 }
+
+/* ══════════ 성격 · 특성 (R9 — 영웅마다 소폭 스탯 보정, 8종) ══════════
+   필드 의미: atkMul/hpMul/speedMul/haste/manaMul/healMul = 배율(1 기준), dmgTakenMul = 받는 피해 배율(0.97 = -3%), critAdd/dropAdd = 가산 */
+const TRAITS = {
+  reckless: { id: 'reckless', name: '저돌적', col: '#ff8a6a', desc: '공격력 +6% · 받는 피해 +3%', atkMul: 1.06, dmgTakenMul: 1.03, line: '한 방 더!' },
+  fortress: { id: 'fortress', name: '철벽', col: '#8fd0ff', desc: '최대 체력 +8% · 받는 피해 -3%', hpMul: 1.08, dmgTakenMul: 0.97, line: '내가 버틴다!' },
+  swift: { id: 'swift', name: '재빠름', col: '#8fdc6a', desc: '공격 속도 +6% · 이동 속도 +5%', haste: 1.06, speedMul: 1.05, line: '따라올 수 있겠어?' },
+  lucky: { id: 'lucky', name: '행운아', col: '#ffe27a', desc: '치명타 +5% · 드롭 확률 +4%', critAdd: 0.05, dropAdd: 0.04, line: '오늘 운 좋은데?' },
+  sage: { id: 'sage', name: '명석함', col: '#8ff7ff', desc: '쿨타임 -5% · 마나 획득 +8%', haste: 1.05, manaMul: 1.08, line: '약점이 보인다.' },
+  kind: { id: 'kind', name: '다정함', col: '#ffb0d0', desc: '회복량 +12% · 최대 체력 +4%', healMul: 1.12, hpMul: 1.04, line: '다들 무사하죠?' },
+  calm: { id: 'calm', name: '침착함', col: '#c8d2e2', desc: '받는 피해 -2% · 쿨타임 -3%', dmgTakenMul: 0.98, haste: 1.03, line: '침착하게 가자.' },
+  greedy: { id: 'greedy', name: '욕심쟁이', col: '#ffc63f', desc: '드롭 확률 +6% · 치명타 +2%', dropAdd: 0.06, critAdd: 0.02, line: '보물은 내 거다!' }
+};
+const TRAIT_ORDER = ['reckless', 'fortress', 'swift', 'lucky', 'sage', 'kind', 'calm', 'greedy'];
+const TRAIT_SAYS = ['단장님! 저만 믿으세요!', '오늘도 이깁시다!', '한 방 더!', '돌격이다!', '함께면 이겨요!', '내 활약을 보여주겠어!', '물러서지 않는다!', '가자, 용병단!'];
+function traitDef(id) { return (typeof id === 'string' && TRAITS[id]) || null; }
+/* 신규 · 기존(특성 없는) 영웅에게 deterministic 하게 배정 — 30종에 8종이 고르게 퍼지도록 */
+function traitDefaultFor(charId) {
+  let idx = -1;
+  for (let i = 0; i < CHARS.length; i++) if (CHARS[i].id === charId) { idx = i; break; }
+  if (idx < 0) idx = String(charId).length;
+  return TRAIT_ORDER[(idx * 3 + 5) % TRAIT_ORDER.length];
+}
+function traitMods(id) {
+  const t = traitDef(id) || {};
+  return {
+    atkMul: t.atkMul || 1, hpMul: t.hpMul || 1, dmgTakenMul: t.dmgTakenMul || 1,
+    haste: t.haste || 1, critAdd: t.critAdd || 0, dropAdd: t.dropAdd || 0,
+    manaMul: t.manaMul || 1, healMul: t.healMul || 1, speedMul: t.speedMul || 1
+  };
+}
+
+/* ══════════ 용병단 리그 (R9 — 스테이지 연동 5단계) ══════════
+   best(최고 도달 스테이지)로 승급: 브론즈 1~9 → 실버 10~19 → 골드 20~29 → 플래티넘 30~39 → 챔피언스 40~49(+정상) */
+const LEAGUES = [
+  { id: 'bronze', name: '브론즈 리그', short: '브론즈', col: '#c98a5a', from: 1, to: 9 },
+  { id: 'silver', name: '실버 리그', short: '실버', col: '#c8d2e2', from: 10, to: 19 },
+  { id: 'gold', name: '골드 리그', short: '골드', col: '#ffd76a', from: 20, to: 29 },
+  { id: 'platinum', name: '플래티넘 리그', short: '플래티넘', col: '#8ff7ff', from: 30, to: 39 },
+  { id: 'champions', name: '챔피언스 리그', short: '챔피언스', col: '#ff8a5a', from: 40, to: 49 }
+];
+function leagueOf(best) {
+  best = Math.max(1, Math.floor(best || 1));
+  let idx = 0;
+  for (let i = 0; i < LEAGUES.length; i++) if (best >= LEAGUES[i].from) idx = i;
+  const L = LEAGUES[idx];
+  const span = L.to - L.from + 1;
+  const pos = Math.min(span, best - L.from + 1);
+  const rank = span - pos + 1;                       // 1위 = 승격(또는 정상) 직전
+  const next = LEAGUES[idx + 1] || null;
+  const nextBest = next ? next.from : null;
+  const need = next ? Math.max(0, nextBest - best) : 0;
+  const top = !next && best >= L.to;
+  const progress = next ? Math.max(0, Math.min(1, (best - L.from) / (nextBest - L.from))) : 1;
+  return {
+    index: idx, id: L.id, name: L.name, short: L.short, col: L.col,
+    from: L.from, to: L.to, span, best, pos, rank, rankTotal: span,
+    next: next ? { id: next.id, name: next.name, short: next.short, col: next.col, from: next.from } : null,
+    nextBest, need, top, progress
+  };
+}
+function leagueText(L) {
+  return L.name + ' ' + L.rank + '위' + (L.next ? (' · 승격 S' + L.nextBest + ' (' + L.next.short + ')') : ' · 최고 등급');
+}
 const PAL = o => Object.assign({
   k: '#14111c', H: '#c8d2e2', h: '#8a94a8', P: '#3f6c9e', p: '#274a72',
   M: '#c8d2e2', m: '#8c98ac', B: '#4a5a74', b: '#33405a', l: '#6a7c98',
