@@ -508,7 +508,7 @@ function drawRecruitConfirm() {
   if (!c) return;
   const W = V.w, H = V.h;
   ctx.fillStyle = 'rgba(4,3,8,0.86)'; ctx.fillRect(0, 0, W, H);
-  const pw = Math.min(W - 20, 250), ph = Math.min(H - 40, 190);
+  const pw = Math.min(W - 20, 250), ph = Math.min(H - 30, 158);
   const px = (W - pw) / 2, py = (H - ph) / 2;
   panel(px, py, pw, ph, { border: '#5a4a8a' });
   txtC('영혼 공명', W / 2, py + 6, 9, '#b26bf0');
@@ -588,13 +588,13 @@ function drawMeasure() {
     ctx.restore();
     // 등급 문자
     ctx.globalAlpha = k;
-    txtC(g.l, cx, cy - (g.l.length > 1 ? 12 : 9), g.l.length > 2 ? 26 : g.l.length > 1 ? 22 : 28, g.col);
+    txtC(g.l, cx, cy - 16, g.l.length > 2 ? 22 : g.l.length > 1 ? 20 : 26, g.col);
     ctx.globalAlpha = 1;
-    ctx.drawImage(CHAR_SPR[m.charId].out ? CHAR_SPR[m.charId].out.down[0] : CHAR_SPR[m.charId].down[0], cx - 20, cy + 26, 42, 42);
-    txtC(c.name, cx, cy + r + 46, 8, '#f0eaff');
-    txtC('등급 ' + g.l + '  ·  능력치 x' + g.mul.toFixed(2), cx, cy + r + 58, 6, g.col);
-    if (m.grade >= 4) txtC(m.grade >= 6 ? '전설을 넘어선 공명!!' : '대성공!', cx, cy + r + 70, 6, '#ffe27a');
-    if (m.t > 0.4) btn('measureOk', cx - 40, H - 40, 80, 18, '확인', { size: 8, bg: '#2a2040', border: g.col, col: '#ffffff' });
+    ctx.drawImage(CHAR_SPR[m.charId].out ? CHAR_SPR[m.charId].out.down[0] : CHAR_SPR[m.charId].down[0], cx - 17, cy + 12, 36, 36);
+    txtC(c.name, cx, cy + 50, 8, '#f0eaff');
+    txtC('등급 ' + g.l + '  ·  능력치 x' + g.mul.toFixed(2), cx, cy + 61, 6, g.col);
+    if (m.grade >= 4) txtC(m.grade >= 6 ? '전설을 넘어선 공명!!' : '대성공!', cx, cy + 71, 6, '#ffe27a');
+    if (m.t > 0.4) btn('measureOk', cx - 42, H - 30, 84, 17, '확인', { size: 8, bg: '#2a2040', border: g.col, col: '#ffffff' });
   }
 }
 
