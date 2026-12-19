@@ -38,16 +38,16 @@ function resize() {
 }
 function computeLayout() {
   const W = V.w, H = V.h;
-  const hud = 34;                                             // 슬림 상단 HUD (2줄: 정보 + 궁극기 게이지)
+  const hud = 26;                                             // 슬림 상단 HUD (궁극기 스트립 제거 — 게이지는 하단 덱 카드에 통합)
   const portrait = W < H * 1.2;
   LAYOUT.portrait = portrait;
   LAYOUT.hud = hud;
   if (portrait) {
-    const benchH = Math.min(88, Math.max(76, Math.round(H * 0.2)));
+    const benchH = Math.min(96, Math.max(84, Math.round(H * 0.215)));
     LAYOUT.field = { x: 0, y: hud, w: W, h: H - hud - benchH };
     LAYOUT.bench = { x: 0, y: H - benchH, w: W, h: benchH };
   } else {
-    const benchH = 44;                                        // 하단 슬림 바 (전장이 화면 전체 폭 사용)
+    const benchH = 46;                                        // 하단 덱 바 (이름표 + 궁극기 게이지 통합)
     LAYOUT.field = { x: 0, y: hud, w: W, h: H - hud - benchH };
     LAYOUT.bench = { x: 0, y: H - benchH, w: W, h: benchH };
   }
@@ -390,6 +390,7 @@ function doSummon(n) {
   for (let i = 0; i < cnt; i++) results.push(rollSummonOne());
   // 자동 편성: 더 강한 캐릭터가 나오면 빈칸/최약체와 교체
   for (const r of results) autoDeployChar(r.charId);
+  if (SAVE.autoEquip) autoEquipAll();              // 새 영웅·새 편성에 5슬롯 장비 재배치
   writeSave();
   if (typeof refreshBattleTeam === 'function') refreshBattleTeam();
   G.gacha = { results, t: 0, cost, n: cnt };
@@ -427,6 +428,7 @@ function finishMeasure() {
   SAVE.newChars[m.charId] = 1;                     // NEW 배지 (상세창 열면 해제)
   const dep = autoDeployChar(m.charId);            // 자동 편성: 빈칸 또는 최약체 교체
   m.deployed = dep || null;
+  if (SAVE.autoEquip) autoEquipAll();
   writeSave();
   if (typeof refreshBattleTeam === 'function') refreshBattleTeam();
   SFX.recruitReveal && SFX.recruitReveal(g >= 4);
@@ -569,38 +571,107 @@ function isEquippedUid(uid) {
   }
   return false;
 }
-/* 자동 장착: 빈 슬롯이거나 기존 장비보다 실성능(전용 +25% · ★전용 +35% 반영)이 높으면 장착 */
+/* 자동 장착: 5슬롯(무기·방어구·장신구·공명석·유물) 전체 재배치.
+   실성능 = 전용 무기(+25%/★+35%)·강화 +N·공격·체력·치명·공속·드롭 환산 점수(effPowerFor/itemPower).
+   출전 영웅(SAVE.team) 우선으로 슬롯별 최고 장비를 빠짐없이 장착하고, 남는 장비는 대기 영웅에게 배분한다. */
+/* 출전 영웅 × 슬롯 장비 최고 배정 (그리디 + 교환/미배정 개선) → chars[i]가 장착할 items 인덱스(-1 없음) */
+function matchAutoEquip(chars, items, slot, curUid) {
+  const ci = chars.length, ii = items.length;
+  const val = (cIdx, iIdx) => iIdx < 0 ? 0 : effPowerFor(items[iIdx], chars[cIdx]);
+  const keep = (cIdx, iIdx) => (curUid && curUid[chars[cIdx]] === items[iIdx].uid) ? 1 : 0;
+  const pairs = [];
+  for (let c = 0; c < ci; c++) for (let i = 0; i < ii; i++) pairs.push([c, i, val(c, i), keep(c, i)]);
+  // 성능 내림차순 · 동률이면 이미 그 영웅이 장착 중인 장비 우선(불필요한 교체 방지)
+  pairs.sort((a, b2) => (b2[2] - a[2]) || (b2[3] - a[3]));
+  const pickC = new Array(ci).fill(-1), pickI = new Array(ii).fill(-1);
+  for (const p of pairs) {
+    if (p[2] <= 0 || pickC[p[0]] !== -1 || pickI[p[1]] !== -1) continue;
+    pickC[p[0]] = p[1]; pickI[p[1]] = p[0];
+  }
+  for (let pass = 0; pass < 12; pass++) {
+    let improved = false;
+    // 두 영웅의 장비를 맞바꿔 총 실성능이 오르면 교환
+    for (let a = 0; a < ci; a++) for (let b2 = a + 1; b2 < ci; b2++) {
+      const ia = pickC[a], ib = pickC[b2];
+      if (val(a, ib) + val(b2, ia) > val(a, ia) + val(b2, ib) + 0.5) {
+        pickC[a] = ib; pickC[b2] = ia;
+        if (ia >= 0) pickI[ia] = b2;
+        if (ib >= 0) pickI[ib] = a;
+        improved = true;
+      }
+    }
+    // 아직 안 쓰인 더 좋은 장비가 있으면 교체
+    for (let a = 0; a < ci; a++) {
+      let bestI = -1, bestV = val(a, pickC[a]);
+      for (let i = 0; i < ii; i++) {
+        if (pickI[i] !== -1) continue;
+        const v = val(a, i);
+        if (v > bestV + 0.5) { bestV = v; bestI = i; }
+      }
+      if (bestI >= 0) {
+        if (pickC[a] >= 0) pickI[pickC[a]] = -1;
+        pickC[a] = bestI; pickI[bestI] = a; improved = true;
+      }
+    }
+    if (!improved) break;
+  }
+  return pickC;
+}
+function autoEquipAll() {
+  if (!SAVE.autoEquip) return [];
+  const owned = Object.keys(SAVE.roster).filter(id => CH_BY_ID[id]);
+  const team = (SAVE.team || []).filter(id => CH_BY_ID[id] && SAVE.roster[id] != null).slice(0, 8);
+  const teamSet = {};
+  team.forEach(id => { teamSet[id] = 1; });
+  const bench = owned.filter(id => !teamSet[id]);
+  const changes = [];
+  for (const slot of SLOT_ORDER) {
+    const items = SAVE.inv.filter(x => itemSlotOf(x) === slot);
+    const before = {};
+    for (const cid of owned) { const cur = equippedItem(cid, slot); before[cid] = cur ? cur.uid : null; }
+    const want = {};
+    const used = {};
+    const pick = matchAutoEquip(team, items, slot, before);
+    team.forEach((cid, i) => {
+      const it = pick[i] >= 0 ? items[pick[i]] : null;
+      want[cid] = it ? it.uid : null;
+      if (it) used[it.uid] = 1;
+    });
+    // 대기 영웅: 남은 장비 중 최고 실성능 하나씩 (없으면 슬롯을 비운다)
+    for (const cid of bench) {
+      let bestUid = null, bestV = 0;
+      for (const it of items) {
+        if (used[it.uid]) continue;
+        const v = effPowerFor(it, cid);
+        if (v > bestV) { bestV = v; bestUid = it.uid; }
+      }
+      want[cid] = bestUid;
+      if (bestUid != null) used[bestUid] = 1;
+    }
+    for (const cid of owned) {
+      const w = want[cid] == null ? null : want[cid];
+      if (w === before[cid]) continue;
+      const slots = equipSlotsOf(cid);
+      if (w == null) delete slots[slot];
+      else slots[slot] = w;
+      const it = w == null ? null : (items.find(x => x.uid === w) || null);
+      changes.push({ charId: cid, slot, item: it, prev: before[cid], team: !!teamSet[cid] });
+    }
+  }
+  if (changes.length) writeSave();
+  return changes;
+}
+/* 하위 호환: 변경된 슬롯 개수 */
+function autoEquipBestAll() {
+  return autoEquipAll().length;
+}
+/* 새로 얻은 장비(it)가 자동 장착됐는지 확인해 {charId, slot} 반환 (드롭 메시지용) */
 function autoEquipItem(it) {
   if (!SAVE.autoEquip || !it) return null;
   if (isEquippedUid(it.uid)) return null;
-  const slot = itemSlotOf(it);
-  let best = null, bestGain = 0;
-  for (const cid in SAVE.roster) {
-    if (CH_BY_ID[cid] == null) continue;
-    const cur = equippedItem(cid, slot);
-    const curP = cur ? effPowerFor(cur, cid) : 0;
-    const newP = effPowerFor(it, cid);
-    if (newP <= curP) continue;
-    let gain = newP - curP;
-    if (SAVE.team.includes(cid)) gain *= 1.15;
-    if (gain > bestGain) { bestGain = gain; best = cid; }
-  }
-  if (!best) return null;
-  const slots = equipSlotsOf(best);
-  slots[slot] = it.uid;
-  writeSave();
-  return { charId: best, slot };
-}
-function autoEquipBestAll() {
-  if (!SAVE.autoEquip) return 0;
-  let n = 0;
-  const items = SAVE.inv.slice().sort((a, b2) => itemPower(b2) - itemPower(a));
-  for (const it of items) {
-    if (isEquippedUid(it.uid)) continue;
-    const r = autoEquipItem(it);
-    if (r) n++;
-  }
-  return n;
+  const changes = autoEquipAll();
+  const hit = changes.find(c => c.item && c.item.uid === it.uid);
+  return hit ? { charId: hit.charId, slot: hit.slot } : null;
 }
 
 function makeAllyUnit(charId, slotIndex, syn, ghost) {
@@ -1006,21 +1077,15 @@ function updateBattle(dt) {
       }
     }
     u.swing = Math.max(0, (u.swing || 0) - dt);
-    // 진형 유지: 각자 진영에서 일정 거리까지만 전진
+    // 이동 범위: 전장 전체 — 중앙선·진영 경계 없이 반대편 원거리까지 자유롭게 파고든다
     const f = LAYOUT.field;
-    const cx0 = f.x + f.w / 2;
-    if (u.side === 'ally') {
-      const minX = u.homeX - 10, maxX = cx0 - 12;
-      u.x = clamp(u.x, Math.max(f.x + 10, minX), Math.min(f.x + f.w - 10, maxX));
-    } else if (!u.isBoss) {
-      const minX = cx0 + 12, maxX = u.homeX + 10;
-      u.x = clamp(u.x, Math.max(f.x + 10, minX), Math.min(f.x + f.w - 10, maxX));
-    } else {
+    if (u.isBoss) {
       u.x = clamp(u.x, f.x + 16, f.x + f.w - 16);
+      u.y = clamp(u.y, f.y + 14, f.y + f.h - 14);
+    } else {
+      u.x = clamp(u.x, f.x + 10, f.x + f.w - 10);
+      u.y = clamp(u.y, f.y + 12, f.y + f.h - 10);
     }
-    const lane = f.h * 0.13;
-    if (!u.isBoss) u.y = clamp(u.y, Math.max(f.y + 12, u.homeY - lane), Math.min(f.y + f.h - 10, u.homeY + lane));
-    else u.y = clamp(u.y, f.y + 14, f.y + f.h - 14);
   }
   // 아군/적군 서로 밀어내기 (뭉침 방지)
   const live = b.units.filter(u => !u.dead);
@@ -2079,6 +2144,7 @@ function updateLoot(dt) {
           if (SAVE.inv[worst] !== l.item) { const sold = SAVE.inv.splice(worst, 1)[0]; SAVE.gold += itemPrice(sold); }
         }
         const eq = autoEquipItem(l.item);
+        if (eq && typeof refreshBattleTeam === 'function') refreshBattleTeam();
         const nm = (l.item.starFor ? '★' : '') + l.item.name;
         msg('획득! ' + nm, RAR[l.item.rarity].col, eq ? ('자동 장착 · ' + (CH_BY_ID[eq.charId] ? CH_BY_ID[eq.charId].name : '')) : itemStatText(l.item));
         if (l.sig) SFX.sigDrop(); else SFX.weapon(l.item.rarity);

@@ -316,6 +316,16 @@ const CH_BY_ID = {};
 CHARS.forEach(c => { CH_BY_ID[c.id] = c; });
 
 /* ══════════ 종족 · 직업 시너지 · 진형 · 훈련소 · 던전 (라운드 확장) ══════════ */
+/* 덱 바(벤치) 이름표용 짧은 이름 */
+const CHAR_SHORT = {
+  wanderer: '붉은검사', dragonKnight: '용기사', twinBlade: '쌍검', desertAssassin: '사막암살', bard: '음유시인', dragonborn: '드래곤본', pirateCaptain: '해적선장',
+  guardian: '철벽병', paladin: '성기사', smith: '강철대장', stoneGolem: '골렘', abyssWarden: '심연수호', clockwork: '태엽봇',
+  moonElf: '달빛궁수', saintess: '성녀', blossomDancer: '무희', valkyrie: '발키리', siren: '세이렌',
+  catRogue: '도적냥', babyDragon: '아기용', pumpkinFairy: '호박요정', gumiho: '구미호',
+  shadowNinja: '그림닌자', bloodAssassin: '어쌔신', steampunkGunner: '거너', pyromancer: '화염법사', frostQueen: '서리여왕', necromancer: '네크로', vampireCount: '뱀파백작', fallenAngel: '타락천사'
+};
+CHARS.forEach(c => { c.short = CHAR_SHORT[c.id] || c.name; });
+
 const CHAR_SPECIES = {
   wanderer: 'human', dragonKnight: 'dragon', twinBlade: 'human', desertAssassin: 'human', bard: 'human', dragonborn: 'dragon', pirateCaptain: 'human',
   guardian: 'human', paladin: 'angel', smith: 'human', stoneGolem: 'construct', abyssWarden: 'undead', clockwork: 'construct',
@@ -446,10 +456,141 @@ const CHAR_SKILLS = {
   vampireCount: { skill: { name: '피의 갈증', desc: '적 1명 흡혈 + 공격력 증가', cd: 6 }, ult: { name: '붉은 만찬', fx: 'bloodMoon', col: '#ff3a5a' } },
   fallenAngel: { skill: { name: '타락한 깃털', desc: '적 2명에게 암흑 깃털', cd: 6.5 }, ult: { name: '타락의 심판', fx: 'darkJudgement', col: '#b26bf0' } }
 };
+/* ══════════ 스킬·궁극기 상세 수치 (장비창 스킬/궁 버튼 → 하단 상세 패널) ══════════
+   mul: 1회 피해 계수(공격력 대비) · hits: 연속 타수 · splash: 주변 확산 계수
+   healMul: 공격력 기반 회복 계수 · healPct: 최대 체력 기반 회복 비율 · healTarget: lowest | all
+   selfHealAtk / selfHealPct: 자신 회복 · target: 대상 설명 · fx: 부가효과 설명 */
+const CHAR_SKILL_DETAIL = {
+  wanderer: {
+    skill: { mul: 0.85, hits: 3, target: '적 최대 3명' },
+    ult: { mul: 1.95, target: '적 전체', fx: '전체 섬광 참격' }
+  },
+  dragonKnight: {
+    skill: { mul: 1.55, splash: 0.6, target: '적 1명 + 주변', fx: '주변 60% 확산' },
+    ult: { mul: 1.95, target: '적 전체', fx: '둔화 1.5초' }
+  },
+  twinBlade: {
+    skill: { mul: 1.35, hits: 2, target: '적 2명' },
+    ult: { mul: 1.85, target: '적 전체', fx: '십자 참격' }
+  },
+  desertAssassin: {
+    skill: { mul: 1.15, hits: 2, target: '적 2명', fx: '둔화 1.5초' },
+    ult: { mul: 1.75, target: '적 전체', fx: '둔화 2.4초' }
+  },
+  bard: {
+    skill: { kind: 'heal', healMul: 1.8, healTarget: 'all', target: '아군 전체', fx: '4초 공격력 증가' },
+    ult: { mul: 1.25, healPct: 0.28, healTarget: 'all', target: '적 전체 · 아군 전체', fx: '5초 공격력 증가' }
+  },
+  dragonborn: {
+    skill: { mul: 0.95, hits: 3, target: '적 3명' },
+    ult: { mul: 1.9, target: '적 전체', fx: '화염 숨결 · 전체 폭발' }
+  },
+  pirateCaptain: {
+    skill: { mul: 1.9, splash: 0.7, target: '적 1명 + 주변', fx: '주변 70% 대포 폭발' },
+    ult: { mul: 1.8, target: '적 전체', fx: '골드 추가 획득' }
+  },
+  guardian: {
+    skill: { mul: 1.2, target: '주변 적', fx: '기절 1초' },
+    ult: { mul: 1.2, healPct: 0.22, healTarget: 'all', target: '적 전체 · 아군 전체', fx: '기절 1.3초 · 방어 태세 6초' }
+  },
+  paladin: {
+    skill: { mul: 1.35, hits: 2, healMul: 1.3, healPct: 0.04, healTarget: 'lowest', target: '적 2명 + 최저 아군', fx: '최저 체력 아군 회복' },
+    ult: { mul: 1.95, target: '적 전체', fx: '성광 기둥 (각성 시 피해 +40%)' }
+  },
+  smith: {
+    skill: { mul: 1.3, target: '주변 적' },
+    ult: { mul: 1.85, target: '적 전체', fx: '기절 1초 · 대지 강타' }
+  },
+  stoneGolem: {
+    skill: { mul: 1.05, hits: 3, target: '적 3명' },
+    ult: { mul: 1.65, target: '적 전체', fx: '기절 1.5초' }
+  },
+  abyssWarden: {
+    skill: { mul: 1.5, target: '적 1명', fx: '끌어오기 · 기절 1.3초' },
+    ult: { mul: 1.85, target: '적 전체', fx: '끌어당김 · 둔화 2초' }
+  },
+  clockwork: {
+    skill: { mul: 0.8, target: '주변 적', fx: '자신 공격속도 급증 4초' },
+    ult: { mul: 1.75, target: '적 전체', fx: '자신 공격속도 급증 5초' }
+  },
+  moonElf: {
+    skill: { mul: 1.35, splash: 0.5, target: '적 1명 + 주변', fx: '둔화 1초' },
+    ult: { mul: 1.85, target: '적 전체', fx: '달빛 화살 폭격' }
+  },
+  saintess: {
+    skill: { kind: 'heal', healMul: 3.2, healTarget: 'lowest', target: '최저 체력 아군' },
+    ult: { mul: 0.95, healPct: 0.55, healTarget: 'all', target: '적 전체 · 아군 전체', fx: '아군 전체 대회복' }
+  },
+  blossomDancer: {
+    skill: { mul: 1.25, hits: 2, target: '적 2명', fx: '둔화 1.6초' },
+    ult: { mul: 1.75, target: '적 전체', fx: '둔화 2.2초' }
+  },
+  valkyrie: {
+    skill: { mul: 1.3, hits: 2, healMul: 1.25, healPct: 0.04, healTarget: 'lowest', target: '적 2명 + 최저 아군', fx: '최저 체력 아군 회복' },
+    ult: { mul: 1.9, target: '적 전체', fx: '별빛 창 낙하' }
+  },
+  siren: {
+    skill: { mul: 0.9, target: '적 1명', fx: '매혹(기절) 1.6초' },
+    ult: { mul: 1.7, healPct: 0.15, healTarget: 'all', target: '적 전체 · 아군 전체', fx: '기절 1.5초' }
+  },
+  catRogue: {
+    skill: { mul: 0.62, hits: 3, target: '적 1명' },
+    ult: { mul: 1.9, target: '적 전체', fx: '할퀴기 난무' }
+  },
+  babyDragon: {
+    skill: { mul: 1.35, splash: 0.45, target: '적 1명 + 주변', fx: '주변 45% 폭발' },
+    ult: { mul: 1.9, target: '적 전체', fx: '드래곤 브레스' }
+  },
+  pumpkinFairy: {
+    skill: { mul: 1.15, hits: 2, target: '적 2명' },
+    ult: { mul: 1.8, target: '적 전체', fx: '대형 호박 폭격' }
+  },
+  gumiho: {
+    skill: { mul: 1.05, target: '적 1명', fx: '기절 1.7초 · 여우불' },
+    ult: { mul: 1.8, target: '적 전체', fx: '기절 1.2초 (각성 1.7초)' }
+  },
+  shadowNinja: {
+    skill: { mul: 2.6, target: '가장 약한 적 1명', fx: '확정 치명타' },
+    ult: { mul: 2.0, target: '적 전체', fx: '그림자 분신 난무' }
+  },
+  bloodAssassin: {
+    skill: { mul: 1.6, selfHealAtk: 0.6, target: '적 1명' },
+    ult: { mul: 1.85, selfHealPct: 0.18, target: '적 전체', fx: '자신 체력 회복' }
+  },
+  steampunkGunner: {
+    skill: { mul: 0.55, hits: 5, target: '무작위 적' },
+    ult: { mul: 1.9, target: '적 전체', fx: '증기 폭발' }
+  },
+  pyromancer: {
+    skill: { mul: 1.3, hits: 2, splash: 0.45, target: '적 2명 + 주변', fx: '주변 45% 폭발' },
+    ult: { mul: 2.0, target: '적 전체', fx: '메테오 폭격' }
+  },
+  frostQueen: {
+    skill: { mul: 1.05, hits: 2, target: '적 2명', fx: '빙결 1.4초' },
+    ult: { mul: 1.8, target: '적 전체', fx: '기절 1.8초 · 서리 폭풍' }
+  },
+  necromancer: {
+    skill: { kind: 'summon', summonAtk: 0.65, summonBaseHp: 60, summonAtkHp: 5, target: '해골 병사 1명 소환', fx: '소환 유닛 14초 유지' },
+    ult: { mul: 1.65, healPct: 0.15, healTarget: 'all', target: '적 전체 · 아군 전체', fx: '아군 전체 체력 회복' }
+  },
+  vampireCount: {
+    skill: { mul: 1.65, selfHealAtk: 0.8, target: '적 1명' },
+    ult: { mul: 1.9, selfHealPct: 0.3, target: '적 전체', fx: '자신 체력 대량 회복' }
+  },
+  fallenAngel: {
+    skill: { mul: 1.35, hits: 2, target: '적 2명' },
+    ult: { mul: 1.9, target: '적 전체', fx: '타락의 심판' }
+  }
+};
 CHARS.forEach(c => {
   if (CHAR_ART[c.id]) c.art = CHAR_ART[c.id];
   const sk = CHAR_SKILLS[c.id];
   if (sk) { c.skill = sk.skill; c.ult = Object.assign({}, c.ult, sk.ult); }
+  const det = CHAR_SKILL_DETAIL[c.id];
+  if (det) {
+    if (c.skill && det.skill) c.skill.info = det.skill;
+    if (c.ult && det.ult) c.ult.info = det.ult;
+  }
 });
 
 /* 스프라이트 캐시 */
@@ -737,7 +878,7 @@ function effPowerFor(it, charId) {
   if (!it) return 0;
   if (itemSlotOf(it) === 'weapon') {
     let p = effAtkFor(it, charId) + (it.crit || 0) * 300;
-    if (it.starFor === charId) p += 120;
+    if (it.starFor === charId) p += 120 + 0.08 * 300 + 0.05 * 950;   // ★전용: 치명 +8% · 체력 +5% + 보너스
     return p;
   }
   return itemPower(it);
